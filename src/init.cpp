@@ -807,7 +807,7 @@ int nMaxConnections;
 int nUserMaxConnections;
 int nFD;
 int nAvailableFds;
-ServiceFlags nLocalServices = ServiceFlags(NODE_NETWORK | NODE_SIGREVIVAL);
+ServiceFlags nLocalServices = NODE_NETWORK;
 
 }
 

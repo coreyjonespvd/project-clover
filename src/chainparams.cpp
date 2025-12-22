@@ -198,13 +198,14 @@ public:
             ( 172330, uint256S("0x8458c3eeda44dc11352edad04e0eb69ae898c69c0dded3b3903b37f5bf352555"))
             ( 320000, uint256S("0x3da52a29c4a7528d7624a4a74d659c08fbc7808cd4c217d152ba5981fc318b68"))
             ( 640000, uint256S("0x99e1d5c9283b9b70c2ff3dec80aa1b9517822c789b4dcbf2b984c395e99d487d"))
+            ( 720000, uint256S("0x12b47acc054fd204faa8924a2243f1b4a1c208c717ac0c9333f581860269d8aa"))
         };
 
         chainTxData = ChainTxData{
             // Data as of block ed7d266dcbd8bb8af80f9ccb8deb3e18f9cc3f6972912680feeb37b090f8cee0 (height 4303965).
             // Tx estimate based on average between 2021-07-01 (3793538) and 2022-07-01 (4288126)
-            1760588747, // * UNIX timestamp of last checkpoint block
-            1018846,    // * total number of transactions between genesis and last checkpoint
+            1765636656, // * UNIX timestamp of last checkpoint block
+            1103315,    // * total number of transactions between genesis and last checkpoint
                         //   (the tx=... number in the SetBestChain debug.log lines)
             0.023       // * estimated number of transactions per second after checkpoint
         };
