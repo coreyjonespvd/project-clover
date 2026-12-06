@@ -1,3 +1,13 @@
+> ## Project Clover (research branch `clover-regtest`)
+>
+> **Project Clover** adds an opt-in quantum-safe address type to Luckycoin Core 5.0.1. Coins sent to a Clover address (`lky1z...`) can only be spent with an ML-DSA-44 signature (NIST FIPS 204). Existing addresses and wallets keep working.
+>
+> It adapts the design [Soqucoin](https://github.com/soqucoin/soqucoin) already runs on mainnet and activates in two phases by block height (segwit and CSV, then Clover outputs), as a soft fork.
+>
+> **Status: regtest only.** Mainnet and testnet behave exactly as before, because no activation heights are set for them. Nothing here has had outside review: do not use it to hold real coins.
+>
+> Spec and test instructions: [doc/clover.md](doc/clover.md). Full proposal: <https://scryptwallet.io/clover/>.
+
 <h1 align="center">
 <img src="https://pbs.twimg.com/media/GZhUfpHWwA8P4B_?format=png&name=small" alt="Luckycoin" width="300"/>
 <br/><br/>
