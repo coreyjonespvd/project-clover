@@ -85,6 +85,7 @@ BITCOIN_CORE_H = \
   blockencodings.h \
   chain.h \
   chainparams.h \
+  clover.h \
   chainparamsbase.h \
   chainparamsseeds.h \
   checkpoints.h \
@@ -212,6 +213,7 @@ libluckycoin_server_a_SOURCES = \
   rpc/misc.cpp \
   rpc/net.cpp \
   rpc/rawtransaction.cpp \
+  rpc/clover.cpp \
   rpc/server.cpp \
   script/sigcache.cpp \
   script/ismine.cpp \
@@ -271,7 +273,33 @@ crypto_libluckycoin_crypto_a_SOURCES = \
   crypto/sha256.cpp \
   crypto/sha256.h \
   crypto/sha512.cpp \
-  crypto/sha512.h
+  crypto/sha512.h \
+  crypto/dilithium/api.h \
+  crypto/dilithium/config.h \
+  crypto/dilithium/fips202.c \
+  crypto/dilithium/fips202.h \
+  crypto/dilithium/ntt.c \
+  crypto/dilithium/ntt.h \
+  crypto/dilithium/packing.c \
+  crypto/dilithium/packing.h \
+  crypto/dilithium/params.h \
+  crypto/dilithium/poly.c \
+  crypto/dilithium/poly.h \
+  crypto/dilithium/polyvec.c \
+  crypto/dilithium/polyvec.h \
+  crypto/dilithium/randombytes.c \
+  crypto/dilithium/randombytes.h \
+  crypto/dilithium/reduce.c \
+  crypto/dilithium/reduce.h \
+  crypto/dilithium/rounding.c \
+  crypto/dilithium/rounding.h \
+  crypto/dilithium/sign.c \
+  crypto/dilithium/sign.h \
+  crypto/dilithium/symmetric.h \
+  crypto/dilithium/symmetric-shake.c
+
+# Clover: ML-DSA-44 (FIPS 204) reference implementation from pq-crystals, as vendored by Soqucoin.
+crypto_libluckycoin_crypto_a_CFLAGS = $(PIE_FLAGS) -O2 -DDILITHIUM_MODE=2
 
 # only include SSE2 scrypt sources if USE_SCRYPT_SSE2 is defined
 if USE_SCRYPT_SSE2
@@ -328,6 +356,7 @@ libluckycoin_common_a_SOURCES = \
   compressor.cpp \
   core_read.cpp \
   core_write.cpp \
+  clover.cpp \
   key.cpp \
   keystore.cpp \
   netaddress.cpp \
@@ -487,7 +516,7 @@ CLEANFILES += zmq/*.gcda zmq/*.gcno
 
 DISTCLEANFILES = obj/build.h
 
-EXTRA_DIST = $(CTAES_DIST)
+EXTRA_DIST = $(CTAES_DIST) crypto/dilithium/LICENSE
 
 
 config/bitcoin-config.h: config/stamp-h1

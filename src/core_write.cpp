@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "core_io.h"
+#include "clover.h"
 
 #include "base58.h"
 #include "primitives/transaction.h"
@@ -134,6 +135,13 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
 
     if (!ExtractDestinations(scriptPubKey, type, addresses, nRequired)) {
         out.pushKV("type", GetTxnOutputType(type));
+        std::vector<unsigned char> program;
+        if (IsCloverScript(scriptPubKey, program)) {
+            UniValue a(UniValue::VARR);
+            a.push_back(EncodeCloverAddress(program));
+            out.pushKV("reqSigs", 1);
+            out.pushKV("addresses", a);
+        }
         return;
     }
 

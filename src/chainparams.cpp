@@ -12,6 +12,7 @@
 #include "utilstrencodings.h"
 
 #include <assert.h>
+#include <limits>
 
 #include <boost/assign/list_of.hpp>
 
@@ -85,6 +86,9 @@ public:
         consensus.BIP34Hash = uint256S("0xd45224f678ed82cf7378e684fa6dc020ec35fd3360059f16d058200dbd0cc3d6"); // 95551
         consensus.BIP65Height = 95551;
         consensus.BIP66Height = 95551;
+        // Clover (quantum-safe addresses): not scheduled on mainnet. Heights are set by the activation release.
+        consensus.SegwitHeight = std::numeric_limits<int>::max();
+        consensus.CloverHeight = std::numeric_limits<int>::max();
         consensus.powLimit = uint256S("0x00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20;
         consensus.nPowTargetTimespan = 4 * 60 * 60; // pre-digishield: 4 hours
         consensus.nPowTargetSpacing = 60; // 1 minute
@@ -168,6 +172,7 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,175);
         base58Prefixes[EXT_PUBLIC_KEY] = boost::assign::list_of(0x04)(0x88)(0xB2)(0x1E).convert_to_container<std::vector<unsigned char> >();
         base58Prefixes[EXT_SECRET_KEY] = boost::assign::list_of(0x04)(0x88)(0xAD)(0xE4).convert_to_container<std::vector<unsigned char> >();
+        bech32_hrp = "lky"; // Clover addresses (bech32m, BIP350)
 
         vFixedSeeds = std::vector<SeedSpec6>(pnSeed6_main, pnSeed6_main + ARRAYLEN(pnSeed6_main));
 
@@ -237,6 +242,9 @@ public:
         consensus.BIP34Hash = uint256S("0x324635c8e36f663b0adb126a21ad0bd7fa43cc5c5f15aec992bf4dde650bc0ea"); // 0
         consensus.BIP65Height = 0;
         consensus.BIP66Height = 0;
+        // Clover: not scheduled on testnet yet.
+        consensus.SegwitHeight = std::numeric_limits<int>::max();
+        consensus.CloverHeight = std::numeric_limits<int>::max();
         consensus.powLimit = uint256S("0x00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20;
         consensus.nPowTargetTimespan = 4 * 60 * 60; // pre-digishield: 4 hours
         consensus.nPowTargetSpacing = 60; // 1 minute
@@ -322,6 +330,7 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,241);
         base58Prefixes[EXT_PUBLIC_KEY] = boost::assign::list_of(0x04)(0x35)(0x87)(0xCF).convert_to_container<std::vector<unsigned char> >();
         base58Prefixes[EXT_SECRET_KEY] = boost::assign::list_of(0x04)(0x35)(0x83)(0x94).convert_to_container<std::vector<unsigned char> >();
+        bech32_hrp = "tlky"; // Clover addresses (bech32m, BIP350)
 
         vFixedSeeds = std::vector<SeedSpec6>(pnSeed6_test, pnSeed6_test + ARRAYLEN(pnSeed6_test));
 
@@ -365,7 +374,11 @@ public:
         consensus.BIP34Hash = uint256S("0x324635c8e36f663b0adb126a21ad0bd7fa43cc5c5f15aec992bf4dde650bc0ea"); // 0
         consensus.BIP65Height = 0;
         consensus.BIP66Height = 0;
-        consensus.powLimit = uint256S("0x00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20;
+        // Clover on regtest: segwit + CSV from block 300, ML-DSA-44 spends from block 400.
+        // Override with -segwitheight=<n> and -cloverheight=<n>.
+        consensus.SegwitHeight = 300;
+        consensus.CloverHeight = 400;
+        consensus.powLimit = uint256S("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // regtest: ~uint256(0) >> 1, so tests mine instantly
         consensus.nPowTargetTimespan = 4 * 60 * 60; // pre-digishield: 4 hours
         consensus.nPowTargetSpacing = 20 * 60; // 20 minutes
         consensus.fDigishieldDifficultyCalculation = false;
@@ -456,12 +469,22 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,241);
         base58Prefixes[EXT_PUBLIC_KEY] = boost::assign::list_of(0x04)(0x35)(0x87)(0xCF).convert_to_container<std::vector<unsigned char> >();
         base58Prefixes[EXT_SECRET_KEY] = boost::assign::list_of(0x04)(0x35)(0x83)(0x94).convert_to_container<std::vector<unsigned char> >();
+        bech32_hrp = "rlky"; // Clover addresses (bech32m, BIP350)
     }
 
     void UpdateBIP9Parameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
     {
         consensus.vDeployments[d].nStartTime = nStartTime;
         consensus.vDeployments[d].nTimeout = nTimeout;
+    }
+
+    void UpdateCloverHeights(int nSegwitHeight, int nCloverHeight)
+    {
+        // Every consensus set in the height tree carries the heights.
+        for (Consensus::Params* p : {&consensus, &digishieldConsensus, &auxpowConsensus}) {
+            p->SegwitHeight = nSegwitHeight;
+            p->CloverHeight = nCloverHeight;
+        }
     }
 };
 static CRegTestParams regTestParams;
@@ -508,4 +531,9 @@ void SelectParams(const std::string& network)
 void UpdateRegtestBIP9Parameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
 {
     regTestParams.UpdateBIP9Parameters(d, nStartTime, nTimeout);
+}
+
+void UpdateRegtestCloverHeights(int nSegwitHeight, int nCloverHeight)
+{
+    regTestParams.UpdateCloverHeights(nSegwitHeight, nCloverHeight);
 }

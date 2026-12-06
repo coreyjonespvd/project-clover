@@ -43,6 +43,7 @@
 
 #include <atomic>
 #include <sstream>
+#include <limits>
 
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/algorithm/string/join.hpp>
@@ -610,7 +611,8 @@ static bool IsCurrentForFeeEstimation()
 
 ChainSigVersion GetChainSigVersion(const CBlockIndex* pindexPrev, const Consensus::Params& params)
 {
-    if (pindexPrev->nHeight >= 276500) {
+    // Regtest signs with the revival (chain ID) digest from genesis, as signrawtransaction always does.
+    if (pindexPrev->nHeight >= 276500 || Params().MineBlocksOnDemand()) {
         return CHAINSIG_VERSION_REVIVAL;
     }
 
@@ -644,7 +646,8 @@ bool AcceptToMemoryPoolWorker(CTxMemPool& pool, CValidationState& state, const C
 
     // Rather not work on nonstandard transactions (unless -testnet/-regtest)
     std::string reason;
-    if (fRequireStandard && !IsStandardTx(tx, reason, witnessEnabled))
+    bool cloverEnabled = IsCloverEnabled(chainActive.Tip(), Params().GetConsensus(chainActive.Height()));
+    if (fRequireStandard && !IsStandardTx(tx, reason, witnessEnabled, cloverEnabled))
         return state.DoS(0, false, REJECT_NONSTANDARD, reason);
 
     // Only accept nLockTime-using transactions that can be mined in the next
@@ -991,6 +994,9 @@ bool AcceptToMemoryPoolWorker(CTxMemPool& pool, CValidationState& state, const C
         }
 
         unsigned int scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+        if (cloverEnabled) {
+            scriptVerifyFlags |= SCRIPT_VERIFY_CLOVER;
+        }
         if (!Params().RequireStandard()) {
             scriptVerifyFlags = GetArg("-promiscuousmempoolflags", scriptVerifyFlags);
         }
@@ -1020,7 +1026,7 @@ bool AcceptToMemoryPoolWorker(CTxMemPool& pool, CValidationState& state, const C
         // There is a similar check in CreateNewBlock() to prevent creating
         // invalid blocks, however allowing such transactions into the mempool
         // can be exploited as a DoS attack.
-        if (!CheckInputs(chainSigVersion, tx, state, view, true, MANDATORY_SCRIPT_VERIFY_FLAGS, true, txdata))
+        if (!CheckInputs(chainSigVersion, tx, state, view, true, MANDATORY_SCRIPT_VERIFY_FLAGS | (cloverEnabled ? SCRIPT_VERIFY_CLOVER : 0), true, txdata))
         {
             return error("%s: BUG! PLEASE REPORT THIS! ConnectInputs failed against MANDATORY but not STANDARD flags %s, %s",
                 __func__, hash.ToString(), FormatStateMessage(state));
@@ -3315,7 +3321,7 @@ bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockIndex* pin
 
     // Start enforcing BIP68 (sequence locks) and BIP112 (CHECKSEQUENCEVERIFY) using versionbits logic.
     int nLockTimeFlags = 0;
-    if (VersionBitsState(pindex->pprev, consensus, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (IsCSVEnabled(pindex->pprev, consensus)) {
         flags |= SCRIPT_VERIFY_CHECKSEQUENCEVERIFY;
         nLockTimeFlags |= LOCKTIME_VERIFY_SEQUENCE;
     }
@@ -3324,6 +3330,11 @@ bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockIndex* pin
     if (IsWitnessEnabled(pindex->pprev, consensus)) {
         flags |= SCRIPT_VERIFY_WITNESS;
         flags |= SCRIPT_VERIFY_NULLDUMMY;
+    }
+
+    // Clover phase 2: enforce witness version 2 (ML-DSA-44) spends.
+    if (IsCloverEnabled(pindex->pprev, consensus)) {
+        flags |= SCRIPT_VERIFY_CLOVER;
     }
 
     int64_t nTime2 = GetTimeMicros(); nTimeForks += nTime2 - nTime1;
@@ -4430,10 +4441,27 @@ bool CheckBlock(const CBlock& block, CValidationState& state, bool fCheckPOW, bo
     return true;
 }
 
+// Clover activates segwit, CSV and witness version 2 by height. BIP9 version-bits signaling cannot
+// work on Luckycoin mainnet: the AuxPoW chain ID (0x2013) occupies the top bits of nVersion, so the
+// version-bits marker never appears.
+static int NextBlockHeight(const CBlockIndex* pindexPrev)
+{
+    return pindexPrev == NULL ? 0 : pindexPrev->nHeight + 1;
+}
+
 bool IsWitnessEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
 {
-    LOCK(cs_main);
-    return (VersionBitsState(pindexPrev, params, Consensus::DEPLOYMENT_SEGWIT, versionbitscache) == THRESHOLD_ACTIVE);
+    return NextBlockHeight(pindexPrev) >= params.SegwitHeight;
+}
+
+bool IsCSVEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+{
+    return NextBlockHeight(pindexPrev) >= params.SegwitHeight;
+}
+
+bool IsCloverEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+{
+    return NextBlockHeight(pindexPrev) >= params.CloverHeight && IsWitnessEnabled(pindexPrev, params);
 }
 
 // Compute at which vout of the block's coinbase transaction the witness
@@ -4468,7 +4496,7 @@ std::vector<unsigned char> GenerateCoinbaseCommitment(CBlock& block, const CBloc
     std::vector<unsigned char> commitment;
     int commitpos = GetWitnessCommitmentIndex(block);
     std::vector<unsigned char> ret(32, 0x00);
-    if (consensusParams.vDeployments[Consensus::DEPLOYMENT_SEGWIT].nTimeout != 0) {
+    if (consensusParams.SegwitHeight != std::numeric_limits<int>::max() || consensusParams.vDeployments[Consensus::DEPLOYMENT_SEGWIT].nTimeout != 0) {
         if (commitpos == -1) {
             uint256 witnessroot = BlockWitnessMerkleRoot(block, NULL);
             CHash256().Write(witnessroot.begin(), 32).Write(&ret[0], 32).Finalize(witnessroot.begin());
@@ -4556,7 +4584,7 @@ bool ContextualCheckBlock(const CBlock& block, CValidationState& state, const CB
     // Start enforcing BIP113 (Median Time Past) using versionbits logic.
     // Luckycoin: We probably want to disable this
     int nLockTimeFlags = 0;
-    if (VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (IsCSVEnabled(pindexPrev, consensusParams)) {
         nLockTimeFlags |= LOCKTIME_MEDIAN_TIME_PAST;
     }
 
@@ -4590,7 +4618,7 @@ bool ContextualCheckBlock(const CBlock& block, CValidationState& state, const CB
     //   {0xaa, 0x21, 0xa9, 0xed}, and the following 32 bytes are SHA256^2(witness root, witness nonce). In case there are
     //   multiple, the last one is used.
     bool fHaveWitness = false;
-    if (VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_SEGWIT, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (IsWitnessEnabled(pindexPrev, consensusParams)) {
         int commitpos = GetWitnessCommitmentIndex(block);
         if (commitpos != -1) {
             bool malleated = false;

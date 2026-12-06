@@ -53,6 +53,7 @@ enum txnouttype
     TX_NULL_DATA,
     TX_WITNESS_V0_SCRIPTHASH,
     TX_WITNESS_V0_KEYHASH,
+    TX_CLOVER, //!< witness version 2: SHA-256 of an ML-DSA-44 public key
 };
 
 class CNoDestination {

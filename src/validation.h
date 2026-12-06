@@ -522,6 +522,12 @@ bool TestBlockValidity(CValidationState& state, const CChainParams& chainparams,
 /** Check whether witness commitments are required for block. */
 bool IsWitnessEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params);
 
+/** Clover phase 1: CheckSequenceVerify (BIP68/112/113) is enforced in the block after pindexPrev. */
+bool IsCSVEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params);
+
+/** Clover phase 2: witness version 2 (ML-DSA-44) spends are enforced in the block after pindexPrev. */
+bool IsCloverEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params);
+
 /** Get the chain sig version for a block. */
 ChainSigVersion GetChainSigVersion(const CBlockIndex* pindexPrev, const Consensus::Params& params);
 

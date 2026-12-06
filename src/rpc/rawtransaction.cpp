@@ -6,6 +6,7 @@
 
 #include "base58.h"
 #include "chain.h"
+#include "clover.h"
 #include "coins.h"
 #include "consensus/validation.h"
 #include "core_io.h"
@@ -48,6 +49,13 @@ void ScriptPubKeyToJSON(const CScript& scriptPubKey, UniValue& out, bool fInclud
 
     if (!ExtractDestinations(scriptPubKey, type, addresses, nRequired)) {
         out.pushKV("type", GetTxnOutputType(type));
+        std::vector<unsigned char> program;
+        if (IsCloverScript(scriptPubKey, program)) {
+            UniValue a(UniValue::VARR);
+            a.push_back(EncodeCloverAddress(program));
+            out.pushKV("reqSigs", 1);
+            out.pushKV("addresses", a);
+        }
         return;
     }
 
@@ -443,6 +451,12 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             std::vector<unsigned char> data = ParseHexV(sendTo[name_].getValStr(),"Data");
 
             CTxOut out(0, CScript() << OP_RETURN << data);
+            rawTx.vout.push_back(out);
+        } else if (IsCloverAddress(name_)) {
+            // Clover (quantum-safe) address: witness version 2 output
+            std::vector<unsigned char> program;
+            DecodeCloverAddress(name_, program);
+            CTxOut out(AmountFromValue(sendTo[name_]), GetCloverScript(program));
             rawTx.vout.push_back(out);
         } else {
             CBitcoinAddress address(name_);

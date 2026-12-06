@@ -45,6 +45,7 @@
 #endif
 #include "warnings.h"
 #include <stdint.h>
+#include <limits>
 #include <stdio.h>
 #include <memory>
 
@@ -439,6 +440,8 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-limitdescendantcount=<n>", strprintf("Do not accept transactions if any ancestor would have <n> or more in-mempool descendants (default: %u)", DEFAULT_DESCENDANT_LIMIT));
         strUsage += HelpMessageOpt("-limitdescendantsize=<n>", strprintf("Do not accept transactions if any ancestor would have more than <n> kilobytes of in-mempool descendants (default: %u).", DEFAULT_DESCENDANT_SIZE_LIMIT));
         strUsage += HelpMessageOpt("-bip9params=deployment:start:end", "Use given start/end times for specified BIP9 deployment (regtest-only)");
+        strUsage += HelpMessageOpt("-segwitheight=<n>", "Clover phase 1: height from which segwit and CSV are enforced (regtest-only, default: 300)");
+        strUsage += HelpMessageOpt("-cloverheight=<n>", "Clover phase 2: height from which witness version 2 (ML-DSA-44) spends are enforced (regtest-only, default: 400)");
     }
     std::string debugCategories = "addrman, alert, bench, cmpctblock, coindb, db, http, libevent, lock, mempool, mempoolrej, net, proxy, prune, rand, reindex, rpc, selectcoins, tor, zmq"; // Don't translate these and qt below
     if (mode == HMM_BITCOIN_QT)
@@ -1117,6 +1120,21 @@ bool AppInitParameterInteraction()
         fEnableReplacement = (std::find(vstrReplacementModes.begin(), vstrReplacementModes.end(), "fee") != vstrReplacementModes.end());
     }
 
+    if (IsArgSet("-segwitheight") || IsArgSet("-cloverheight")) {
+        // Clover activation heights may be moved for testing
+        if (!chainparams.MineBlocksOnDemand()) {
+            return InitError("Clover activation heights may only be overridden on regtest.");
+        }
+        const Consensus::Params& cp = chainparams.GetConsensus(0);
+        int64_t nSegwit = GetArg("-segwitheight", cp.SegwitHeight);
+        int64_t nClover = GetArg("-cloverheight", cp.CloverHeight);
+        if (nSegwit < 0 || nClover < nSegwit || nClover > std::numeric_limits<int>::max()) {
+            return InitError("Invalid Clover heights: need 0 <= -segwitheight <= -cloverheight.");
+        }
+        UpdateRegtestCloverHeights((int)nSegwit, (int)nClover);
+        LogPrintf("Clover activation heights: segwit+csv=%d, clover=%d\n", nSegwit, nClover);
+    }
+
     if (mapMultiArgs.count("-bip9params")) {
         // Allow overriding BIP9 parameters for testing
         if (!chainparams.MineBlocksOnDemand()) {
@@ -1623,7 +1641,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         }
     }
 
-    if (chainparams.GetConsensus(0).vDeployments[Consensus::DEPLOYMENT_SEGWIT].nTimeout != 0) {
+    if (chainparams.GetConsensus(0).SegwitHeight != std::numeric_limits<int>::max() || chainparams.GetConsensus(0).vDeployments[Consensus::DEPLOYMENT_SEGWIT].nTimeout != 0) {
         // Only advertise witness capabilities if they have a reasonable start time.
         // This allows us to have the code merged without a defined softfork, by setting its
         // end time to 0.

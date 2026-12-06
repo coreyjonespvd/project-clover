@@ -1173,6 +1173,8 @@ void BIP9SoftForkDescPushBack(UniValue& bip9_softforks, const std::string &name,
         bip9_softforks.pushKV(name, BIP9SoftForkDesc(consensusParams, id));
 }
 
+UniValue CloverStatus(); // rpc/clover.cpp
+
 UniValue getblockchaininfo(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 0)
@@ -1261,6 +1263,7 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     BIP9SoftForkDescPushBack(bip9_softforks, "segwit", consensusParams, Consensus::DEPLOYMENT_SEGWIT);
     obj.pushKV("softforks",             softforks);
     obj.pushKV("bip9_softforks", bip9_softforks);
+    obj.pushKV("clover", CloverStatus());
     obj.pushKV("warnings", GetWarnings("statusbar"));
     return obj;
 }

@@ -51,6 +51,12 @@ struct Params {
     int BIP65Height;
     /** Block height at which BIP66 becomes active */
     int BIP66Height;
+    /** Clover phase 1: height from which segregated witness (BIP141/143/147) and CheckSequenceVerify
+     *  (BIP68/112/113) are enforced. std::numeric_limits<int>::max() means not scheduled. */
+    int SegwitHeight;
+    /** Clover phase 2: height from which witness version 2 (ML-DSA-44, FIPS 204) spends are enforced.
+     *  Must not be lower than SegwitHeight. std::numeric_limits<int>::max() means not scheduled. */
+    int CloverHeight;
     /**
      * Minimum blocks including miner confirmation of the total of 2016 blocks in a retargeting period,
      * (nPowTargetTimespan / nPowTargetSpacing) which is also used for BIP9 deployments.

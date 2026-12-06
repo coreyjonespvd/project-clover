@@ -64,6 +64,11 @@ typedef enum ScriptError_t
     SCRIPT_ERR_WITNESS_UNEXPECTED,
     SCRIPT_ERR_WITNESS_PUBKEYTYPE,
 
+    /* Clover (witness version 2) */
+    SCRIPT_ERR_CLOVER_PUBKEY,
+    SCRIPT_ERR_CLOVER_SIG_SIZE,
+    SCRIPT_ERR_CLOVER_SIG,
+
     SCRIPT_ERR_ERROR_COUNT
 } ScriptError;
 

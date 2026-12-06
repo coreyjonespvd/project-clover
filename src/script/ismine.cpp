@@ -61,6 +61,7 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
     switch (whichType)
     {
     case TX_NONSTANDARD:
+    case TX_CLOVER: // Clover keys are not held by this wallet
     case TX_NULL_DATA:
         break;
     case TX_PUBKEY:

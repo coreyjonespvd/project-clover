@@ -108,6 +108,7 @@ testScripts = [
     'fundrawtransaction.py',
     #'p2p-compactblocks.py',
     # 'segwit.py',
+    'clover.py',
     # vv Tests less than 2m vv
     'auxpow.py',
     'getauxblock.py',

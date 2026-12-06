@@ -9,6 +9,9 @@
 #include "crypto/ripemd160.h"
 #include "crypto/sha1.h"
 #include "crypto/sha256.h"
+extern "C" {
+#include "crypto/dilithium/api.h"
+}
 #include "pubkey.h"
 #include "script/script.h"
 #include "uint256.h"
@@ -1277,6 +1280,21 @@ bool TransactionSignatureChecker::CheckSig(const vector<unsigned char>& vchSigIn
     return true;
 }
 
+uint256 CloverSignatureHash(const std::vector<unsigned char>& program, const CTransaction& txTo, unsigned int nIn, const CAmount& amount, const PrecomputedTransactionData* cache)
+{
+    CScript scriptCode = CScript() << CScript::EncodeOP_N(CLOVER_WITNESS_VERSION) << program;
+    return SignatureHash(scriptCode, txTo, nIn, SIGHASH_ALL, amount, SIGVERSION_WITNESS_V0, CHAINSIG_VERSION_REVIVAL, cache);
+}
+
+bool TransactionSignatureChecker::CheckCloverSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchPubKey, const std::vector<unsigned char>& program) const
+{
+    if (vchSig.size() != CLOVER_SIG_SIZE || vchPubKey.size() != CLOVER_PUBKEY_SIZE)
+        return false;
+    uint256 sighash = CloverSignatureHash(program, *txTo, nIn, amount, this->txdata);
+    // FIPS 204 ML-DSA-44 verification, pure mode, empty context string.
+    return pqcrystals_dilithium2_ref_verify(vchSig.data(), vchSig.size(), sighash.begin(), 32, NULL, 0, vchPubKey.data()) == 0;
+}
+
 bool TransactionSignatureChecker::CheckLockTime(const CScriptNum& nLockTime) const
 {
     // There are two kinds of nLockTime: lock-by-blockheight
@@ -1359,10 +1377,42 @@ bool TransactionSignatureChecker::CheckSequence(const CScriptNum& nSequence) con
     return true;
 }
 
-static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, const std::vector<unsigned char>& program, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, const std::vector<unsigned char>& program, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror, bool fIsP2SH)
 {
     vector<vector<unsigned char> > stack;
     CScript scriptPubKey;
+
+    if (witversion == CLOVER_WITNESS_VERSION && program.size() == CLOVER_PROGRAM_SIZE && !fIsP2SH && (flags & SCRIPT_VERIFY_CLOVER)) {
+        // Clover: the program is SHA-256 of an ML-DSA-44 public key.
+        // Witness: [ signature (2420 bytes) || sighash type, key type 0x00 || public key (1312 bytes) ].
+        // Only native outputs are covered: a version 2 program wrapped in P2SH stays unencumbered
+        // (as with Taproot), and relay policy refuses it.
+        if (witness.stack.size() != 2) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+        const std::vector<unsigned char>& vchSig = witness.stack[0];
+        const std::vector<unsigned char>& vchKey = witness.stack[1];
+        if (vchKey.size() != 1 + CLOVER_PUBKEY_SIZE || vchKey[0] != CLOVER_KEY_TYPE_MLDSA44) {
+            return set_error(serror, SCRIPT_ERR_CLOVER_PUBKEY);
+        }
+        uint256 hashKey;
+        CSHA256().Write(&vchKey[1], CLOVER_PUBKEY_SIZE).Finalize(hashKey.begin());
+        if (memcmp(hashKey.begin(), &program[0], CLOVER_PROGRAM_SIZE)) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+        if (vchSig.size() != CLOVER_SIG_SIZE + 1) {
+            return set_error(serror, SCRIPT_ERR_CLOVER_SIG_SIZE);
+        }
+        if (vchSig.back() != SIGHASH_ALL) {
+            return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
+        }
+        std::vector<unsigned char> sig(vchSig.begin(), vchSig.end() - 1);
+        std::vector<unsigned char> key(vchKey.begin() + 1, vchKey.end());
+        if (!checker.CheckCloverSig(sig, key, program)) {
+            return set_error(serror, SCRIPT_ERR_CLOVER_SIG);
+        }
+        return set_success(serror);
+    }
 
     if (witversion == 0) {
         if (program.size() == 32) {
@@ -1450,7 +1500,7 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const C
                 // The scriptSig must be _exactly_ CScript(), otherwise we reintroduce malleability.
                 return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED);
             }
-            if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror)) {
+            if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror, false)) {
                 return false;
             }
             // Bypass the cleanstack check at the end. The actual stack is obviously not clean
@@ -1495,7 +1545,7 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const C
                     // reintroduce malleability.
                     return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED_P2SH);
                 }
-                if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror)) {
+                if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror, true)) {
                     return false;
                 }
                 // Bypass the cleanstack check at the end. The actual stack is obviously not clean
@@ -1533,6 +1583,10 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const C
 
 size_t static WitnessSigOps(int witversion, const std::vector<unsigned char>& witprogram, const CScriptWitness& witness, int flags)
 {
+    if (witversion == CLOVER_WITNESS_VERSION && witprogram.size() == CLOVER_PROGRAM_SIZE && (flags & SCRIPT_VERIFY_CLOVER)) {
+        return 1;
+    }
+
     if (witversion == 0) {
         if (witprogram.size() == 20)
             return 1;

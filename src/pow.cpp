@@ -37,6 +37,11 @@ unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHead
     if (pindexLast == NULL)
         return nProofOfWorkLimit;
 
+    // Regtest (no retargeting + minimum-difficulty blocks): always the easy limit, so tests can mine
+    // hundreds of blocks quickly. Mainnet and testnet never set both flags.
+    if (params.fPowNoRetargeting && params.fPowAllowMinDifficultyBlocks)
+        return nProofOfWorkLimit;
+
     // Luckycoin: Special rules for minimum difficulty blocks with Digishield
     if (AllowDigishieldMinDifficultyForBlock(pindexLast, pblock, params))
     {

@@ -98,8 +98,8 @@ UniValue getnetworkhashps(const JSONRPCRequest& request)
 
 UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries, bool keepScript, int nMineAuxPow)
 {
-    // Luckycoin: Never mine witness tx
-    const bool fMineWitnessTx = false;
+    // Clover: witness transactions are mined once segwit is enforced (CreateNewBlock checks the height)
+    const bool fMineWitnessTx = true;
     static const int nInnerLoopCount = 0x10000;
     int nHeightStart = 0;
     int nHeightEnd = 0;
@@ -352,8 +352,6 @@ std::string gbt_vb_name(const Consensus::DeploymentPos pos) {
 
 UniValue getblocktemplate(const JSONRPCRequest& request)
 {
-    // Luckycoin: Never mine witness tx
-    const bool fMineWitnessTx = false;
     if (request.fHelp || request.params.size() > 1)
         throw runtime_error(
             "getblocktemplate ( TemplateRequest )\n"
@@ -584,7 +582,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
 
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
-        pblocktemplate = BlockAssembler(Params()).CreateNewBlock(scriptDummy, fMineWitnessTx);
+        pblocktemplate = BlockAssembler(Params()).CreateNewBlock(scriptDummy, fSupportsSegwit);
         if (!pblocktemplate)
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
 
@@ -599,7 +597,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     pblock->nNonce = 0;
 
     // NOTE: If at some point we support pre-segwit miners post-segwit-activation, this needs to take segwit support into consideration
-    const bool fPreSegWit = (THRESHOLD_ACTIVE != VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_SEGWIT, versionbitscache));
+    const bool fPreSegWit = !IsWitnessEnabled(pindexPrev, consensusParams);
 
     UniValue aCaps(UniValue::VARR); aCaps.push_back("proposal");
 
@@ -696,6 +694,16 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
                 }
                 break;
             }
+        }
+    }
+    // Clover activates CSV and segwit by height rather than by version bits.
+    if (IsCSVEnabled(pindexPrev, consensusParams)) {
+        aRules.push_back("csv");
+    }
+    if (IsWitnessEnabled(pindexPrev, consensusParams)) {
+        aRules.push_back("!segwit");
+        if (!fSupportsSegwit) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Support for 'segwit' rule requires explicit client support");
         }
     }
     result.pushKV("version", pblock->nVersion);
@@ -1019,8 +1027,8 @@ static UniValue AuxMiningCreateBlock(const CScript& scriptPubKey)
     static std::map<CScriptID, CBlock*> curBlocks;
     static unsigned nExtraNonce = 0;
 
-    // Luckycoin: Never mine witness tx
-    const bool fMineWitnessTx = false;
+    // Clover: witness transactions are mined once segwit is enforced (CreateNewBlock checks the height)
+    const bool fMineWitnessTx = true;
 
     /* Search for cached blocks with given scriptPubKey and assign it to pBlock
      * if we find a match. This allows for creating multiple aux templates with
@@ -1187,8 +1195,8 @@ UniValue getauxblockbip22(const JSONRPCRequest& request)
         static unsigned nExtraNonce = 0;
 
         // Update block
-        // Luckycoin: Never mine witness tx
-        const bool fMineWitnessTx = false;
+        // Clover: witness transactions are mined once segwit is enforced (CreateNewBlock checks the height)
+        const bool fMineWitnessTx = true;
         {
             LOCK(cs_main);
             if (pindexPrev != chainActive.Tip()

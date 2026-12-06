@@ -106,7 +106,19 @@ enum
     // Public keys in segregated witness scripts must be compressed
     //
     SCRIPT_VERIFY_WITNESS_PUBKEYTYPE = (1U << 15),
+
+    // Clover: enforce witness version 2 spends, a SHA-256 commitment to an ML-DSA-44 (FIPS 204)
+    // public key, signed over the BIP143 digest. Without this flag version 2 programs stay
+    // unencumbered for soft-fork compatibility.
+    SCRIPT_VERIFY_CLOVER = (1U << 16),
 };
+
+/** Clover (quantum-safe addresses) constants. */
+static const int CLOVER_WITNESS_VERSION = 2;
+static const size_t CLOVER_PROGRAM_SIZE = 32;
+static const size_t CLOVER_PUBKEY_SIZE = 1312;       // ML-DSA-44 public key
+static const size_t CLOVER_SIG_SIZE = 2420;          // ML-DSA-44 signature
+static const unsigned char CLOVER_KEY_TYPE_MLDSA44 = 0x00;
 
 static const uint256 CHAIN_ID = uint256S("0x4c55434b59434f494e5f5245564956414c"); // "luckycoin_REVIVAL" (to avoid replay attacks)
 
@@ -136,6 +148,10 @@ enum ChainSigVersion {
 
 uint256 SignatureHash(const CScript &scriptCode, const CTransaction& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, ChainSigVersion chainSigVersion = CHAINSIG_VERSION_LATEST, const PrecomputedTransactionData* cache = NULL);
 
+/** The message a Clover input signs: the BIP143 digest with SIGHASH_ALL, the output script as script
+ *  code, and Luckycoin's chain ID in front (CHAINSIG_VERSION_REVIVAL replay protection). */
+uint256 CloverSignatureHash(const std::vector<unsigned char>& program, const CTransaction& txTo, unsigned int nIn, const CAmount& amount, const PrecomputedTransactionData* cache = NULL);
+
 class BaseSignatureChecker
 {
 public:
@@ -150,6 +166,12 @@ public:
     }
 
     virtual bool CheckSequence(const CScriptNum& nSequence) const
+    {
+         return false;
+    }
+
+    /** Verify an ML-DSA-44 signature (without its sighash byte) by a Clover public key. */
+    virtual bool CheckCloverSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchPubKey, const std::vector<unsigned char>& program) const
     {
          return false;
     }
@@ -175,6 +197,7 @@ public:
     bool CheckSig(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const;
     bool CheckLockTime(const CScriptNum& nLockTime) const;
     bool CheckSequence(const CScriptNum& nSequence) const;
+    bool CheckCloverSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchPubKey, const std::vector<unsigned char>& program) const;
 };
 
 class MutableTransactionSignatureChecker : public TransactionSignatureChecker

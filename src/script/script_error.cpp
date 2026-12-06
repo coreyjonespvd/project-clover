@@ -87,6 +87,12 @@ const char* ScriptErrorString(const ScriptError serror)
             return "Witness provided for non-witness script";
         case SCRIPT_ERR_WITNESS_PUBKEYTYPE:
             return "Using non-compressed keys in segwit";
+        case SCRIPT_ERR_CLOVER_PUBKEY:
+            return "Clover public key must be a type byte 0x00 followed by a 1312-byte ML-DSA-44 key";
+        case SCRIPT_ERR_CLOVER_SIG_SIZE:
+            return "Clover signature must be a 2420-byte ML-DSA-44 signature followed by one sighash byte";
+        case SCRIPT_ERR_CLOVER_SIG:
+            return "Clover ML-DSA-44 signature verification failed";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;
