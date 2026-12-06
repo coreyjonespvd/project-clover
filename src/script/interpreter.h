@@ -119,6 +119,10 @@ static const size_t CLOVER_PROGRAM_SIZE = 32;
 static const size_t CLOVER_PUBKEY_SIZE = 1312;       // ML-DSA-44 public key
 static const size_t CLOVER_SIG_SIZE = 2420;          // ML-DSA-44 signature
 static const unsigned char CLOVER_KEY_TYPE_MLDSA44 = 0x00;
+// SLH-DSA-SHA2-128s (FIPS 205): a hash-based second signature type under the same witness version and program form.
+static const size_t CLOVER_SLH_PUBKEY_SIZE = 32;
+static const size_t CLOVER_SLH_SIG_SIZE = 7856;
+static const unsigned char CLOVER_KEY_TYPE_SLHDSA128S = 0x01;
 
 static const uint256 CHAIN_ID = uint256S("0x4c55434b59434f494e5f5245564956414c"); // "luckycoin_REVIVAL" (to avoid replay attacks)
 

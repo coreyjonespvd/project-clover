@@ -296,6 +296,37 @@ crypto_libluckycoin_crypto_a_SOURCES = \
   crypto/dilithium/sign.c \
   crypto/dilithium/sign.h \
   crypto/dilithium/symmetric.h \
+  crypto/slhdsa.cpp \
+  crypto/slhdsa.h \
+  crypto/slhdsa/address.c \
+  crypto/slhdsa/address.h \
+  crypto/slhdsa/api.h \
+  crypto/slhdsa/compat.h \
+  crypto/slhdsa/context.h \
+  crypto/slhdsa/context_sha2.c \
+  crypto/slhdsa/fors.c \
+  crypto/slhdsa/fors.h \
+  crypto/slhdsa/hash.h \
+  crypto/slhdsa/hash_sha2.c \
+  crypto/slhdsa/merkle.c \
+  crypto/slhdsa/merkle.h \
+  crypto/slhdsa/nistapi.h \
+  crypto/slhdsa/params.h \
+  crypto/slhdsa/randombytes.h \
+  crypto/slhdsa/sha2.c \
+  crypto/slhdsa/sha2.h \
+  crypto/slhdsa/sha2_offsets.h \
+  crypto/slhdsa/slh_sign.c \
+  crypto/slhdsa/thash.h \
+  crypto/slhdsa/thash_sha2_simple.c \
+  crypto/slhdsa/utils.c \
+  crypto/slhdsa/utils.h \
+  crypto/slhdsa/utilsx1.c \
+  crypto/slhdsa/utilsx1.h \
+  crypto/slhdsa/wots.c \
+  crypto/slhdsa/wots.h \
+  crypto/slhdsa/wotsx1.c \
+  crypto/slhdsa/wotsx1.h \
   crypto/dilithium/symmetric-shake.c
 
 # Clover: ML-DSA-44 (FIPS 204) reference implementation from pq-crystals, as vendored by Soqucoin.

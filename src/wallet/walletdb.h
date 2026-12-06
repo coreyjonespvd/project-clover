@@ -175,7 +175,7 @@ public:
 
     //! write the hdchain model (external chain child index counter)
     bool WriteHDChain(const CHDChain& chain);
-    bool WriteCloverProgram(const std::vector<unsigned char>& program, uint32_t index);
+    bool WriteCloverProgram(const std::vector<unsigned char>& program, uint32_t index, unsigned char keyType = 0);
 
     static void IncrementUpdateCounter();
     static unsigned int GetUpdateCounter();

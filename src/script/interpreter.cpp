@@ -12,6 +12,7 @@
 extern "C" {
 #include "crypto/dilithium/api.h"
 }
+#include "crypto/slhdsa.h"
 #include "pubkey.h"
 #include "script/script.h"
 #include "uint256.h"
@@ -1288,9 +1289,13 @@ uint256 CloverSignatureHash(const std::vector<unsigned char>& program, const CTr
 
 bool TransactionSignatureChecker::CheckCloverSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchPubKey, const std::vector<unsigned char>& program) const
 {
-    if (vchSig.size() != CLOVER_SIG_SIZE || vchPubKey.size() != CLOVER_PUBKEY_SIZE)
+    bool fMl = vchSig.size() == CLOVER_SIG_SIZE && vchPubKey.size() == CLOVER_PUBKEY_SIZE;
+    bool fSlh = vchSig.size() == CLOVER_SLH_SIG_SIZE && vchPubKey.size() == CLOVER_SLH_PUBKEY_SIZE;
+    if (!fMl && !fSlh)
         return false;
     uint256 sighash = CloverSignatureHash(program, *txTo, nIn, amount, this->txdata);
+    if (fSlh)
+        return CloverSlhVerify(vchSig, vchPubKey, sighash);
     // FIPS 204 ML-DSA-44 verification, pure mode, empty context string.
     return pqcrystals_dilithium2_ref_verify(vchSig.data(), vchSig.size(), sighash.begin(), 32, NULL, 0, vchPubKey.data()) == 0;
 }
@@ -1383,8 +1388,9 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
     CScript scriptPubKey;
 
     if (witversion == CLOVER_WITNESS_VERSION && program.size() == CLOVER_PROGRAM_SIZE && !fIsP2SH && (flags & SCRIPT_VERIFY_CLOVER)) {
-        // Clover: the program is SHA-256 of an ML-DSA-44 public key.
-        // Witness: [ signature (2420 bytes) || sighash type, key type 0x00 || public key (1312 bytes) ].
+        // Clover: the program is SHA-256 of a public key (ML-DSA-44 or SLH-DSA-SHA2-128s).
+        // Witness: [ signature || sighash type, key type || public key ]: ML-DSA-44 is type 0x00 (2420-byte signature, 1312-byte key),
+        // SLH-DSA-SHA2-128s is type 0x01 (7856-byte signature, 32-byte key).
         // Only native outputs are covered: a version 2 program wrapped in P2SH stays unencumbered
         // (as with Taproot), and relay policy refuses it.
         if (witness.stack.size() != 2) {
@@ -1392,15 +1398,29 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
         }
         const std::vector<unsigned char>& vchSig = witness.stack[0];
         const std::vector<unsigned char>& vchKey = witness.stack[1];
-        if (vchKey.size() != 1 + CLOVER_PUBKEY_SIZE || vchKey[0] != CLOVER_KEY_TYPE_MLDSA44) {
+        if (vchKey.empty()) {
+            return set_error(serror, SCRIPT_ERR_CLOVER_PUBKEY);
+        }
+        // The key type byte selects the algorithm; each has fixed key and signature sizes.
+        size_t nPubKey, nSig;
+        if (vchKey[0] == CLOVER_KEY_TYPE_MLDSA44) {
+            nPubKey = CLOVER_PUBKEY_SIZE;
+            nSig = CLOVER_SIG_SIZE;
+        } else if (vchKey[0] == CLOVER_KEY_TYPE_SLHDSA128S) {
+            nPubKey = CLOVER_SLH_PUBKEY_SIZE;
+            nSig = CLOVER_SLH_SIG_SIZE;
+        } else {
+            return set_error(serror, SCRIPT_ERR_CLOVER_PUBKEY);
+        }
+        if (vchKey.size() != 1 + nPubKey) {
             return set_error(serror, SCRIPT_ERR_CLOVER_PUBKEY);
         }
         uint256 hashKey;
-        CSHA256().Write(&vchKey[1], CLOVER_PUBKEY_SIZE).Finalize(hashKey.begin());
+        CSHA256().Write(&vchKey[1], nPubKey).Finalize(hashKey.begin());
         if (memcmp(hashKey.begin(), &program[0], CLOVER_PROGRAM_SIZE)) {
             return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
         }
-        if (vchSig.size() != CLOVER_SIG_SIZE + 1) {
+        if (vchSig.size() != nSig + 1) {
             return set_error(serror, SCRIPT_ERR_CLOVER_SIG_SIZE);
         }
         if (vchSig.back() != SIGHASH_ALL) {

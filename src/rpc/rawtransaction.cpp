@@ -833,6 +833,14 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
     // transaction to avoid rehashing.
     const CTransaction txConst(mergedTx);
     // Sign what we can:
+    // Clover (witness version 2) inputs only verify once the chain enforces them.
+    unsigned int verifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    {
+        LOCK(cs_main);
+        const CBlockIndex* tip = chainActive.Tip();
+        if (IsCloverEnabled(tip, Params().GetConsensus(tip ? tip->nHeight + 1 : 0)))
+            verifyFlags |= SCRIPT_VERIFY_CLOVER;
+    }
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
         CTxIn& txin = mergedTx.vin[i];
         const CCoins* coins = view.AccessCoins(txin.prevout.hash);
@@ -858,7 +866,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
         UpdateTransaction(mergedTx, i, sigdata);
 
         ScriptError serror = SCRIPT_ERR_OK;
-        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, TransactionSignatureChecker(&txConst, i, amount), &serror)) {
+        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, verifyFlags, TransactionSignatureChecker(&txConst, i, amount), &serror)) {
             TxInErrorToJSON(txin, vErrors, ScriptErrorString(serror));
         }
     }

@@ -3245,18 +3245,36 @@ extern UniValue importmulti(const JSONRPCRequest& request);
 // Project Clover wallet RPCs
 // ---------------------------------------------------------------------------------------------
 
+static int ParseCloverType(const UniValue& v, bool allowAll)
+{
+    std::string t = v.get_str();
+    if (t == "mldsa44") return CLOVER_KEY_TYPE_MLDSA44;
+    if (t == "slhdsa128s") return CLOVER_KEY_TYPE_SLHDSA128S;
+    if (allowAll && t == "all") return -1;
+    throw JSONRPCError(RPC_INVALID_PARAMETER, allowAll ? "type must be \"mldsa44\", \"slhdsa128s\" or \"all\"" : "type must be \"mldsa44\" or \"slhdsa128s\"");
+}
+
+static const char* CloverTypeName(unsigned char t)
+{
+    return t == CLOVER_KEY_TYPE_SLHDSA128S ? "slhdsa128s" : "mldsa44";
+}
+
 UniValue getnewcloveraddress(const JSONRPCRequest& request)
 {
     if (!EnsureWalletIsAvailable(request.fHelp))
         return NullUniValue;
-    if (request.fHelp || request.params.size() != 0)
+    if (request.fHelp || request.params.size() > 1)
         throw runtime_error(
-            "getnewcloveraddress\n"
+            "getnewcloveraddress ( \"type\" )\n"
             "\nReturns a new Project Clover (quantum-safe) address for receiving payments.\n"
-            "The ML-DSA-44 key behind it is derived from this wallet's HD seed, so a wallet backup covers it.\n"
+            "The key behind it is derived from this wallet's HD seed, so a wallet backup covers it.\n"
             "Spending needs the wallet unlocked, as with any other address. Only works once Clover is enabled\n"
             "on the chain (today: regtest only). Needs an HD wallet.\n"
             + HelpRequiringPassphrase() +
+            "\nArguments:\n"
+            "1. \"type\"    (string, optional, default=mldsa44) \"mldsa44\" (ML-DSA-44, FIPS 204: 2,420-byte signatures) or\n"
+            "                                           \"slhdsa128s\" (SLH-DSA-SHA2-128s, FIPS 205: hash-based, 7,856-byte signatures).\n"
+            "                                           Both give the same kind of address; the type is revealed when the coins are spent.\n"
             "\nResult:\n"
             "\"address\"    (string) The new Clover address (lky1z... on mainnet)\n"
             "\nExamples:\n"
@@ -3264,8 +3282,11 @@ UniValue getnewcloveraddress(const JSONRPCRequest& request)
             + HelpExampleRpc("getnewcloveraddress", "")
         );
     LOCK2(cs_main, pwalletMain->cs_wallet);
+    int keyType = CLOVER_KEY_TYPE_MLDSA44;
+    if (request.params.size() > 0 && !request.params[0].isNull())
+        keyType = ParseCloverType(request.params[0], false);
     std::string address, error;
-    if (!pwalletMain->GetNewCloverAddress(address, error))
+    if (!pwalletMain->GetNewCloverAddress(address, error, (unsigned char)keyType))
         throw JSONRPCError(RPC_WALLET_ERROR, error);
     return address;
 }
@@ -3279,7 +3300,7 @@ UniValue listcloveraddresses(const JSONRPCRequest& request)
             "listcloveraddresses\n"
             "\nLists the Clover addresses this wallet has derived, with their derivation index.\n"
             "\nResult:\n"
-            "[ { \"index\": n, \"address\": \"lky1z...\", \"balance\": x }, ... ]\n"
+            "[ { \"index\": n, \"type\": \"mldsa44\"|\"slhdsa128s\", \"address\": \"lky1z...\", \"balance\": x }, ... ]\n"
             + HelpExampleCli("listcloveraddresses", ""));
     LOCK2(cs_main, pwalletMain->cs_wallet);
     std::map<std::vector<unsigned char>, CAmount> balances;
@@ -3295,6 +3316,7 @@ UniValue listcloveraddresses(const JSONRPCRequest& request)
     for (size_t i = 0; i < programs.size(); ++i) {
         UniValue o(UniValue::VOBJ);
         o.pushKV("index", (int64_t)programs[i].first);
+        o.pushKV("type", CloverTypeName(pwalletMain->CloverKeyType(programs[i].second)));
         o.pushKV("address", EncodeCloverAddress(programs[i].second));
         o.pushKV("balance", ValueFromAmount(balances[programs[i].second]));
         result.push_back(o);
@@ -3306,10 +3328,11 @@ UniValue restorecloveraddresses(const JSONRPCRequest& request)
 {
     if (!EnsureWalletIsAvailable(request.fHelp))
         return NullUniValue;
-    if (request.fHelp || request.params.size() != 1)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 2)
         throw runtime_error(
-            "restorecloveraddresses count\n"
-            "\nRegisters the first <count> Clover addresses of this wallet's HD seed. Use it after restoring a wallet\n"
+            "restorecloveraddresses count ( \"type\" )\n"
+            "\nRegisters the first <count> Clover addresses of this wallet's HD seed. type is \"mldsa44\" (default),\n"
+            "\"slhdsa128s\" or \"all\". Use it after restoring a wallet\n"
             "from a seed or old backup, then run a rescan (restart with -rescan) so payments to them are found.\n"
             + HelpRequiringPassphrase() +
             "\nResult:\n"
@@ -3322,7 +3345,10 @@ UniValue restorecloveraddresses(const JSONRPCRequest& request)
     LOCK2(cs_main, pwalletMain->cs_wallet);
     uint32_t added = 0;
     std::string error;
-    if (!pwalletMain->RestoreCloverAddresses((uint32_t)n, added, error))
+    int restoreType = CLOVER_KEY_TYPE_MLDSA44;
+    if (request.params.size() > 1 && !request.params[1].isNull())
+        restoreType = ParseCloverType(request.params[1], true);
+    if (!pwalletMain->RestoreCloverAddresses((uint32_t)n, added, error, restoreType))
         throw JSONRPCError(RPC_WALLET_ERROR, error);
     UniValue o(UniValue::VOBJ);
     o.pushKV("added", (int64_t)added);
@@ -3333,9 +3359,9 @@ UniValue migratetoclover(const JSONRPCRequest& request)
 {
     if (!EnsureWalletIsAvailable(request.fHelp))
         return NullUniValue;
-    if (request.fHelp || request.params.size() > 2)
+    if (request.fHelp || request.params.size() > 3)
         throw runtime_error(
-            "migratetoclover ( \"address\" maxinputs )\n"
+            "migratetoclover ( \"address\" maxinputs \"type\" )\n"
             "\nMoves coins from ordinary addresses to a Clover (quantum-safe) address by spending them in one\n"
             "transaction. The network fee is taken from the amount moved. Coins already at Clover addresses are\n"
             "left alone. Run again if more than maxinputs coins remain.\n"
@@ -3343,6 +3369,7 @@ UniValue migratetoclover(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"address\"    (string, optional) A Clover address of this wallet. Default: a new one.\n"
             "2. maxinputs    (numeric, optional, default=200) Most coins to spend in one transaction.\n"
+            "3. \"type\"      (string, optional, default=mldsa44) Key type of the new address when none is given: \"mldsa44\" or \"slhdsa128s\".\n"
             "\nResult:\n"
             "{ \"txid\": \"...\", \"address\": \"lky1z...\", \"inputs\": n, \"amount\": x, \"fee\": x }\n"
             + HelpExampleCli("migratetoclover", ""));
@@ -3368,7 +3395,10 @@ UniValue migratetoclover(const JSONRPCRequest& request)
         if (!pwalletMain->HaveCloverProgram(program))
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "That Clover address does not belong to this wallet, so the coins could not be spent again. Use sendtoaddress to pay someone else.");
     } else {
-        if (!pwalletMain->GetNewCloverAddress(address, error))
+        int newType = CLOVER_KEY_TYPE_MLDSA44;
+        if (request.params.size() > 2 && !request.params[2].isNull())
+            newType = ParseCloverType(request.params[2], false);
+        if (!pwalletMain->GetNewCloverAddress(address, error, (unsigned char)newType))
             throw JSONRPCError(RPC_WALLET_ERROR, error);
         DecodeCloverAddress(address, program);
     }
@@ -3461,10 +3491,10 @@ static const CRPCCommand commands[] =
     { "wallet",             "sendfrom",                 &sendfrom,                 false,  {"fromaccount","toaddress","amount","minconf","comment","comment_to"} },
     { "wallet",             "sendmany",                 &sendmany,                 false,  {"fromaccount","amounts","minconf","comment","subtractfeefrom"} },
     { "wallet",             "sendtoaddress",            &sendtoaddress,            false,  {"address","amount","comment","comment_to","subtractfeefromamount"} },
-    { "clover",             "getnewcloveraddress",      &getnewcloveraddress,      true,   {} },
+    { "clover",             "getnewcloveraddress",      &getnewcloveraddress,      true,   {"type"} },
     { "clover",             "listcloveraddresses",      &listcloveraddresses,      false,  {} },
-    { "clover",             "restorecloveraddresses",   &restorecloveraddresses,   false,  {"count"} },
-    { "clover",             "migratetoclover",          &migratetoclover,          false,  {"address","maxinputs"} },
+    { "clover",             "restorecloveraddresses",   &restorecloveraddresses,   false,  {"count","type"} },
+    { "clover",             "migratetoclover",          &migratetoclover,          false,  {"address","maxinputs","type"} },
     { "wallet",             "setaccount",               &setaccount,               true,   {"address","account"} },
     { "wallet",             "settxfee",                 &settxfee,                 true,   {"amount"} },
     { "wallet",             "signmessage",              &signmessage,              true,   {"address","message"} },

@@ -15,11 +15,12 @@ version-bits marker can never appear.
 | Phase | Regtest height | Rules |
 |---|---|---|
 | 1 | 300 (`-segwitheight`) | Segregated witness (BIP141/143/147) and CheckSequenceVerify (BIP68/112/113). This code already ships in Luckycoin Core 5.0.1, where it is disabled. |
-| 2 | 400 (`-cloverheight`) | Witness version 2 outputs are spent only with an ML-DSA-44 (FIPS 204) signature. |
+| 2 | 400 (`-cloverheight`) | Witness version 2 outputs are spent only with an ML-DSA-44 (FIPS 204) or SLH-DSA-SHA2-128s (FIPS 205) signature, whichever key the program commits to. |
 
 ### Output
 
-`OP_2 <32 bytes>`: the program is SHA-256 of a 1,312-byte ML-DSA-44 public key. Addresses are
+`OP_2 <32 bytes>`: the program is SHA-256 of the public key: a 1,312-byte ML-DSA-44 key or a 32-byte SLH-DSA-SHA2-128s key.
+Both key types give the same kind of address; which one it is only shows when the coins are spent. Addresses are
 bech32m (BIP350) with prefix `lky` (mainnet), `tlky` (testnet) or `rlky` (regtest), so they
 start `lky1z`, `tlky1z` or `rlky1z`.
 
@@ -27,13 +28,21 @@ start `lky1z`, `tlky1z` or `rlky1z`.
 
 The witness has exactly two items:
 
-1. a 2,420-byte ML-DSA-44 signature followed by the sighash byte `0x01` (SIGHASH_ALL; other
-   values are reserved);
-2. the key type byte `0x00` followed by the 1,312-byte public key, whose SHA-256 must equal the program.
+1. the signature followed by the sighash byte `0x01` (SIGHASH_ALL; other values are reserved);
+2. the key type byte followed by the public key, whose SHA-256 must equal the program.
+
+| Key type byte | Algorithm | Public key | Signature |
+|---|---|---|---|
+| `0x00` | ML-DSA-44 (FIPS 204, lattice) | 1,312 bytes | 2,420 bytes |
+| `0x01` | SLH-DSA-SHA2-128s (FIPS 205, hash-based) | 32 bytes | 7,856 bytes |
+
+Any other key type byte, or a size that does not match the type, fails the spend. The two types rest on
+different mathematics, so a break in one leaves coins held under the other safe. SLH-DSA is the
+conservative choice (its security rests only on SHA-256) at the cost of signatures about 3.2 times larger.
 
 The signed message is the 32-byte BIP143 digest, with the output script as script code and
 Luckycoin's chain ID in front (the `CHAINSIG_VERSION_REVIVAL` replay protection), signed in
-FIPS 204 pure mode with an empty context. The witness layout matches Soqucoin's version 1
+FIPS 204 pure mode (ML-DSA) or FIPS 205 pure mode (SLH-DSA, message `0x00 0x00 || digest`), each with an empty context. The witness layout matches Soqucoin's version 1
 spends, so Soqucoin signing code needs only the version, prefix and digest changed.
 
 Only native outputs are covered. A version 2 program wrapped in P2SH stays unencumbered, as
@@ -67,17 +76,18 @@ It needs Python 3.6 or later; no extra modules.
 
 The wallet derives its Clover keys from the HD seed it already has, so nothing new needs backing up:
 a wallet backup covers them, and an encrypted wallet protects them (unlock it to create an address or
-to spend). Only the derivation index of each address is stored. Key `n` is ML-DSA-44 key generation
+to spend). Only the derivation index and key type of each address are stored. Key `n` is ML-DSA-44 key generation
 (FIPS 204) run on the first 32 bytes of `HMAC-SHA512("Project Clover ML-DSA-44 v1", hdseed || n)`,
-with `n` as 4 big-endian bytes. The wallet needs to be an HD wallet, which is the default.
+with `n` as 4 big-endian bytes. SLH-DSA-SHA2-128s keys use the first 48 bytes of
+`HMAC-SHA512("Project Clover SLH-DSA-SHA2-128s v1", hdseed || n)`. The wallet needs to be an HD wallet, which is the default.
 
 | RPC | What it does |
 |---|---|
-| `getnewcloveraddress` | Returns the next unused Clover address. |
-| `listcloveraddresses` | Lists the wallet's Clover addresses, their index and balance. |
+| `getnewcloveraddress [type]` | Returns the next unused Clover address. `type` is `mldsa44` (default) or `slhdsa128s`. |
+| `listcloveraddresses` | Lists the wallet's Clover addresses, their index, key type and balance. |
 | `sendtoaddress` | Accepts a Clover address as the destination. Clover coins are signed automatically when spent. |
-| `migratetoclover [address] [maxinputs]` | Moves ordinary coins to a Clover address of the wallet (a new one by default) in one transaction, taking the fee from the amount. |
-| `restorecloveraddresses count` | Registers the first `count` addresses of the seed. Use it after restoring from a seed or an old backup, then restart with `-rescan`. |
+| `migratetoclover [address] [maxinputs] [type]` | Moves ordinary coins to a Clover address of the wallet (a new one by default) in one transaction, taking the fee from the amount. |
+| `restorecloveraddresses count [type]` | Registers the first `count` addresses of the seed (`mldsa44` by default; `slhdsa128s` or `all`). Use it after restoring from a seed or an old backup, then restart with `-rescan`. |
 
 `listunspent` shows the Clover address of each Clover coin. `sendmany`, `getnewaddress` and the
 address book do not know about Clover addresses yet.
@@ -89,7 +99,8 @@ luckycoin-cli -regtest sendtoaddress <any address> 5
 ```
 
 `qa/rpc-tests/clover_wallet.py` covers this end to end, including recovery from a backup taken before
-any Clover address existed.
+any Clover address existed. `qa/rpc-tests/clover_slh.py` covers SLH-DSA: receiving, spending, a spend that mixes both
+key types, a forged signature, and recovery from the seed.
 
 ## Try it by hand
 
@@ -113,7 +124,8 @@ secret keys in plain hex.
 
 ## Measured
 
-A Clover spend with one input and one output is 3,828 bytes, or 1,021 virtual bytes.
+A Clover spend with one input and one output is 3,828 bytes, or 1,021 virtual bytes, with ML-DSA-44. With SLH-DSA-SHA2-128s it is
+about 7,980 bytes, or 2,060 virtual bytes (worked out from the field sizes, not measured).
 
 ## Other regtest changes
 
@@ -134,7 +146,8 @@ These are needed for testing and do not touch mainnet or testnet:
 - `src/rpc/clover.cpp`: `getcloverinfo`, `decodecloveraddress`, `clovergetnewkey` and
   `cloversignrawtransaction`.
 - `src/wallet/wallet.cpp` (end of file) and `src/wallet/rpcwallet.cpp`: key derivation, signing and the wallet RPCs above.
+- `src/crypto/slhdsa/`, `src/crypto/slhdsa.*`: SLH-DSA-SHA2-128s. The code is PQClean's `sphincs-sha2-128s-simple` (SPHINCS+ round 3.1, public domain/CC0, see `LICENSE-PQClean`); the wrapper adds the FIPS 205 message prefix. It has **not** yet been checked against NIST's published SLH-DSA test vectors or a second implementation.
 - `src/crypto/dilithium/`: ML-DSA-44 reference implementation (pq-crystals, CC0-1.0 or
   Apache-2.0), as vendored by Soqucoin (<https://github.com/soqucoin/soqucoin>, MIT). See
   `src/crypto/dilithium/LICENSE`.
-- `qa/rpc-tests/clover.py`, `qa/rpc-tests/clover_wallet.py`: end-to-end tests.
+- `qa/rpc-tests/clover.py`, `qa/rpc-tests/clover_wallet.py`, `qa/rpc-tests/clover_slh.py`: end-to-end tests.
