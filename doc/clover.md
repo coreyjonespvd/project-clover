@@ -1,6 +1,6 @@
-# Clover: quantum-safe addresses for Luckycoin (regtest branch)
+# Project Clover: quantum-safe addresses for Luckycoin (regtest branch)
 
-This branch of Luckycoin Core 5.0.1 implements the Clover proposal
+This branch of Luckycoin Core 5.0.1 implements the Project Clover proposal
 (<https://scryptwallet.io/clover/>) on **regtest only**. Mainnet and testnet behaviour is
 unchanged: no activation height is set for them, so this binary follows today's rules there.
 
