@@ -13,6 +13,8 @@
 #define pqcrystals_dilithium2_ref_BYTES pqcrystals_dilithium2_BYTES
 
 int pqcrystals_dilithium2_ref_keypair(uint8_t *pk, uint8_t *sk);
+/* Deterministic key generation from a 32-byte seed (FIPS 204 ML-DSA.KeyGen_internal). */
+int pqcrystals_dilithium2_ref_seed_keypair(uint8_t *pk, uint8_t *sk, const uint8_t *seed);
 
 int pqcrystals_dilithium2_ref_signature(uint8_t *sig, size_t *siglen,
                                         const uint8_t *m, size_t mlen,

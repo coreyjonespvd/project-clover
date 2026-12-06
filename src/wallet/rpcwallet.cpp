@@ -7,6 +7,8 @@
 #include "amount.h"
 #include "base58.h"
 #include "chain.h"
+#include "clover.h"
+#include "wallet/coincontrol.h"
 #include "consensus/validation.h"
 #include "core_io.h"
 #include "init.h"
@@ -15,6 +17,7 @@
 #include "policy/policy.h"
 #include "policy/rbf.h"
 #include "rpc/server.h"
+#include "script/interpreter.h"
 #include "script/sign.h"
 #include "timedata.h"
 #include "util.h"
@@ -340,7 +343,14 @@ UniValue getaddressesbyaccount(const JSONRPCRequest& request)
     return ret;
 }
 
+static void SendMoneyScript(const CScript& scriptPubKey, CAmount nValue, bool fSubtractFeeFromAmount, CWalletTx& wtxNew);
+
 static void SendMoney(const CTxDestination &address, CAmount nValue, bool fSubtractFeeFromAmount, CWalletTx& wtxNew)
+{
+    SendMoneyScript(GetScriptForDestination(address), nValue, fSubtractFeeFromAmount, wtxNew);
+}
+
+static void SendMoneyScript(const CScript& scriptPubKey, CAmount nValue, bool fSubtractFeeFromAmount, CWalletTx& wtxNew)
 {
     CAmount curBalance = pwalletMain->GetBalance();
 
@@ -353,9 +363,6 @@ static void SendMoney(const CTxDestination &address, CAmount nValue, bool fSubtr
 
     if (pwalletMain->GetBroadcastTransactions() && !g_connman)
         throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
-
-    // Parse Bitcoin address
-    CScript scriptPubKey = GetScriptForDestination(address);
 
     // Create and send the transaction
     CReserveKey reservekey(pwalletMain);
@@ -408,8 +415,11 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
 
     LOCK2(cs_main, pwalletMain->cs_wallet);
 
+    // Project Clover: a quantum-safe (lky1z...) address is not a CTxDestination, so it is sent by script.
+    std::vector<unsigned char> cloverProgram;
+    bool fClover = DecodeCloverAddress(request.params[0].get_str(), cloverProgram);
     CBitcoinAddress address(request.params[0].get_str());
-    if (!address.IsValid())
+    if (!fClover && !address.IsValid())
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Luckycoin address");
 
     // Amount
@@ -430,7 +440,10 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
 
     EnsureWalletIsUnlocked();
 
-    SendMoney(address.Get(), nAmount, fSubtractFeeFromAmount, wtx);
+    if (fClover)
+        SendMoneyScript(GetCloverScript(cloverProgram), nAmount, fSubtractFeeFromAmount, wtx);
+    else
+        SendMoney(address.Get(), nAmount, fSubtractFeeFromAmount, wtx);
 
     return wtx.GetHash().GetHex();
 }
@@ -2722,6 +2735,12 @@ UniValue listunspent(const JSONRPCRequest& request)
             }
         }
 
+        {
+            std::vector<unsigned char> cloverProgram;
+            if (IsCloverScript(scriptPubKey, cloverProgram))
+                entry.pushKV("address", EncodeCloverAddress(cloverProgram));
+        }
+
         entry.pushKV("scriptPubKey", HexStr(scriptPubKey.begin(), scriptPubKey.end()));
         entry.pushKV("amount", ValueFromAmount(out.tx->tx->vout[out.i].nValue));
         entry.pushKV("confirmations", out.nDepth);
@@ -3221,6 +3240,181 @@ extern UniValue importprunedfunds(const JSONRPCRequest& request);
 extern UniValue removeprunedfunds(const JSONRPCRequest& request);
 extern UniValue importmulti(const JSONRPCRequest& request);
 
+
+// ---------------------------------------------------------------------------------------------
+// Project Clover wallet RPCs
+// ---------------------------------------------------------------------------------------------
+
+UniValue getnewcloveraddress(const JSONRPCRequest& request)
+{
+    if (!EnsureWalletIsAvailable(request.fHelp))
+        return NullUniValue;
+    if (request.fHelp || request.params.size() != 0)
+        throw runtime_error(
+            "getnewcloveraddress\n"
+            "\nReturns a new Project Clover (quantum-safe) address for receiving payments.\n"
+            "The ML-DSA-44 key behind it is derived from this wallet's HD seed, so a wallet backup covers it.\n"
+            "Spending needs the wallet unlocked, as with any other address. Only works once Clover is enabled\n"
+            "on the chain (today: regtest only). Needs an HD wallet.\n"
+            + HelpRequiringPassphrase() +
+            "\nResult:\n"
+            "\"address\"    (string) The new Clover address (lky1z... on mainnet)\n"
+            "\nExamples:\n"
+            + HelpExampleCli("getnewcloveraddress", "")
+            + HelpExampleRpc("getnewcloveraddress", "")
+        );
+    LOCK2(cs_main, pwalletMain->cs_wallet);
+    std::string address, error;
+    if (!pwalletMain->GetNewCloverAddress(address, error))
+        throw JSONRPCError(RPC_WALLET_ERROR, error);
+    return address;
+}
+
+UniValue listcloveraddresses(const JSONRPCRequest& request)
+{
+    if (!EnsureWalletIsAvailable(request.fHelp))
+        return NullUniValue;
+    if (request.fHelp || request.params.size() != 0)
+        throw runtime_error(
+            "listcloveraddresses\n"
+            "\nLists the Clover addresses this wallet has derived, with their derivation index.\n"
+            "\nResult:\n"
+            "[ { \"index\": n, \"address\": \"lky1z...\", \"balance\": x }, ... ]\n"
+            + HelpExampleCli("listcloveraddresses", ""));
+    LOCK2(cs_main, pwalletMain->cs_wallet);
+    std::map<std::vector<unsigned char>, CAmount> balances;
+    vector<COutput> vecOutputs;
+    pwalletMain->AvailableCoins(vecOutputs, true);
+    BOOST_FOREACH(const COutput& out, vecOutputs) {
+        std::vector<unsigned char> program;
+        if (IsCloverScript(out.tx->tx->vout[out.i].scriptPubKey, program))
+            balances[program] += out.tx->tx->vout[out.i].nValue;
+    }
+    UniValue result(UniValue::VARR);
+    std::vector<std::pair<uint32_t, std::vector<unsigned char> > > programs = pwalletMain->GetCloverPrograms();
+    for (size_t i = 0; i < programs.size(); ++i) {
+        UniValue o(UniValue::VOBJ);
+        o.pushKV("index", (int64_t)programs[i].first);
+        o.pushKV("address", EncodeCloverAddress(programs[i].second));
+        o.pushKV("balance", ValueFromAmount(balances[programs[i].second]));
+        result.push_back(o);
+    }
+    return result;
+}
+
+UniValue restorecloveraddresses(const JSONRPCRequest& request)
+{
+    if (!EnsureWalletIsAvailable(request.fHelp))
+        return NullUniValue;
+    if (request.fHelp || request.params.size() != 1)
+        throw runtime_error(
+            "restorecloveraddresses count\n"
+            "\nRegisters the first <count> Clover addresses of this wallet's HD seed. Use it after restoring a wallet\n"
+            "from a seed or old backup, then run a rescan (restart with -rescan) so payments to them are found.\n"
+            + HelpRequiringPassphrase() +
+            "\nResult:\n"
+            "{ \"added\": n }\n"
+            + HelpExampleCli("restorecloveraddresses", "100"));
+    RPCTypeCheck(request.params, {UniValue::VNUM});
+    int64_t n = request.params[0].get_int64();
+    if (n < 1 || n > 100000)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be between 1 and 100000");
+    LOCK2(cs_main, pwalletMain->cs_wallet);
+    uint32_t added = 0;
+    std::string error;
+    if (!pwalletMain->RestoreCloverAddresses((uint32_t)n, added, error))
+        throw JSONRPCError(RPC_WALLET_ERROR, error);
+    UniValue o(UniValue::VOBJ);
+    o.pushKV("added", (int64_t)added);
+    return o;
+}
+
+UniValue migratetoclover(const JSONRPCRequest& request)
+{
+    if (!EnsureWalletIsAvailable(request.fHelp))
+        return NullUniValue;
+    if (request.fHelp || request.params.size() > 2)
+        throw runtime_error(
+            "migratetoclover ( \"address\" maxinputs )\n"
+            "\nMoves coins from ordinary addresses to a Clover (quantum-safe) address by spending them in one\n"
+            "transaction. The network fee is taken from the amount moved. Coins already at Clover addresses are\n"
+            "left alone. Run again if more than maxinputs coins remain.\n"
+            + HelpRequiringPassphrase() +
+            "\nArguments:\n"
+            "1. \"address\"    (string, optional) A Clover address of this wallet. Default: a new one.\n"
+            "2. maxinputs    (numeric, optional, default=200) Most coins to spend in one transaction.\n"
+            "\nResult:\n"
+            "{ \"txid\": \"...\", \"address\": \"lky1z...\", \"inputs\": n, \"amount\": x, \"fee\": x }\n"
+            + HelpExampleCli("migratetoclover", ""));
+    LOCK2(cs_main, pwalletMain->cs_wallet);
+    EnsureWalletIsUnlocked();
+
+    const CBlockIndex* tip = chainActive.Tip();
+    if (!IsCloverEnabled(tip, Params().GetConsensus(tip ? tip->nHeight + 1 : 0)))
+        throw JSONRPCError(RPC_WALLET_ERROR, "Clover is not active on this chain yet, so a payment to a Clover address would be unprotected and will not relay");
+
+    int64_t maxInputs = 200;
+    if (request.params.size() > 1 && !request.params[1].isNull())
+        maxInputs = request.params[1].get_int64();
+    if (maxInputs < 1 || maxInputs > 1500)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "maxinputs must be between 1 and 1500");
+
+    std::string address, error;
+    std::vector<unsigned char> program;
+    if (request.params.size() > 0 && !request.params[0].isNull()) {
+        address = request.params[0].get_str();
+        if (!DecodeCloverAddress(address, program))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Not a valid Clover address for this chain");
+        if (!pwalletMain->HaveCloverProgram(program))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "That Clover address does not belong to this wallet, so the coins could not be spent again. Use sendtoaddress to pay someone else.");
+    } else {
+        if (!pwalletMain->GetNewCloverAddress(address, error))
+            throw JSONRPCError(RPC_WALLET_ERROR, error);
+        DecodeCloverAddress(address, program);
+    }
+
+    vector<COutput> vecOutputs;
+    pwalletMain->AvailableCoins(vecOutputs, true);
+    CCoinControl coinControl;
+    CAmount total = 0;
+    int64_t count = 0;
+    BOOST_FOREACH(const COutput& out, vecOutputs) {
+        if (!out.fSpendable)
+            continue;
+        std::vector<unsigned char> p;
+        if (IsCloverScript(out.tx->tx->vout[out.i].scriptPubKey, p))
+            continue;
+        if (count >= maxInputs)
+            break;
+        coinControl.Select(COutPoint(out.tx->GetHash(), out.i));
+        total += out.tx->tx->vout[out.i].nValue;
+        ++count;
+    }
+    if (count == 0)
+        throw JSONRPCError(RPC_WALLET_ERROR, "Nothing to migrate: no spendable coins at non-Clover addresses");
+
+    CWalletTx wtx;
+    CReserveKey reservekey(pwalletMain);
+    CAmount nFee = 0;
+    int nChangePos = -1;
+    std::vector<CRecipient> vecSend;
+    CRecipient recipient = {GetCloverScript(program), total, true};
+    vecSend.push_back(recipient);
+    if (!pwalletMain->CreateTransaction(vecSend, wtx, reservekey, nFee, nChangePos, error, &coinControl))
+        throw JSONRPCError(RPC_WALLET_ERROR, error);
+    CValidationState state;
+    if (!pwalletMain->CommitTransaction(wtx, reservekey, g_connman.get(), state))
+        throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The transaction was rejected: %s", state.GetRejectReason()));
+
+    UniValue o(UniValue::VOBJ);
+    o.pushKV("txid", wtx.GetHash().GetHex());
+    o.pushKV("address", address);
+    o.pushKV("inputs", count);
+    o.pushKV("amount", ValueFromAmount(total - nFee));
+    o.pushKV("fee", ValueFromAmount(nFee));
+    return o;
+}
+
 static const CRPCCommand commands[] =
 { //  category              name                        actor (function)           okSafeMode
     //  --------------------- ------------------------    -----------------------    ----------
@@ -3267,6 +3461,10 @@ static const CRPCCommand commands[] =
     { "wallet",             "sendfrom",                 &sendfrom,                 false,  {"fromaccount","toaddress","amount","minconf","comment","comment_to"} },
     { "wallet",             "sendmany",                 &sendmany,                 false,  {"fromaccount","amounts","minconf","comment","subtractfeefrom"} },
     { "wallet",             "sendtoaddress",            &sendtoaddress,            false,  {"address","amount","comment","comment_to","subtractfeefromamount"} },
+    { "clover",             "getnewcloveraddress",      &getnewcloveraddress,      true,   {} },
+    { "clover",             "listcloveraddresses",      &listcloveraddresses,      false,  {} },
+    { "clover",             "restorecloveraddresses",   &restorecloveraddresses,   false,  {"count"} },
+    { "clover",             "migratetoclover",          &migratetoclover,          false,  {"address","maxinputs"} },
     { "wallet",             "setaccount",               &setaccount,               true,   {"address","account"} },
     { "wallet",             "settxfee",                 &settxfee,                 true,   {"amount"} },
     { "wallet",             "signmessage",              &signmessage,              true,   {"address","message"} },

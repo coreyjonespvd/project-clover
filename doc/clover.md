@@ -63,6 +63,34 @@ LUCKYCOIND=$PWD/../../src/luckycoind python3 clover.py
 
 It needs Python 3.6 or later; no extra modules.
 
+## Wallet
+
+The wallet derives its Clover keys from the HD seed it already has, so nothing new needs backing up:
+a wallet backup covers them, and an encrypted wallet protects them (unlock it to create an address or
+to spend). Only the derivation index of each address is stored. Key `n` is ML-DSA-44 key generation
+(FIPS 204) run on the first 32 bytes of `HMAC-SHA512("Project Clover ML-DSA-44 v1", hdseed || n)`,
+with `n` as 4 big-endian bytes. The wallet needs to be an HD wallet, which is the default.
+
+| RPC | What it does |
+|---|---|
+| `getnewcloveraddress` | Returns the next unused Clover address. |
+| `listcloveraddresses` | Lists the wallet's Clover addresses, their index and balance. |
+| `sendtoaddress` | Accepts a Clover address as the destination. Clover coins are signed automatically when spent. |
+| `migratetoclover [address] [maxinputs]` | Moves ordinary coins to a Clover address of the wallet (a new one by default) in one transaction, taking the fee from the amount. |
+| `restorecloveraddresses count` | Registers the first `count` addresses of the seed. Use it after restoring from a seed or an old backup, then restart with `-rescan`. |
+
+`listunspent` shows the Clover address of each Clover coin. `sendmany`, `getnewaddress` and the
+address book do not know about Clover addresses yet.
+
+```
+luckycoin-cli -regtest getnewcloveraddress
+luckycoin-cli -regtest migratetoclover          # move everything spendable to a new Clover address
+luckycoin-cli -regtest sendtoaddress <any address> 5
+```
+
+`qa/rpc-tests/clover_wallet.py` covers this end to end, including recovery from a backup taken before
+any Clover address existed.
+
 ## Try it by hand
 
 ```
@@ -105,7 +133,8 @@ These are needed for testing and do not touch mainnet or testnet:
 - `src/clover.*`: bech32m and address helpers.
 - `src/rpc/clover.cpp`: `getcloverinfo`, `decodecloveraddress`, `clovergetnewkey` and
   `cloversignrawtransaction`.
+- `src/wallet/wallet.cpp` (end of file) and `src/wallet/rpcwallet.cpp`: key derivation, signing and the wallet RPCs above.
 - `src/crypto/dilithium/`: ML-DSA-44 reference implementation (pq-crystals, CC0-1.0 or
   Apache-2.0), as vendored by Soqucoin (<https://github.com/soqucoin/soqucoin>, MIT). See
   `src/crypto/dilithium/LICENSE`.
-- `qa/rpc-tests/clover.py`: end-to-end test.
+- `qa/rpc-tests/clover.py`, `qa/rpc-tests/clover_wallet.py`: end-to-end tests.

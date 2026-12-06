@@ -109,6 +109,7 @@ testScripts = [
     #'p2p-compactblocks.py',
     # 'segwit.py',
     'clover.py',
+    'clover_wallet.py',
     # vv Tests less than 2m vv
     'auxpow.py',
     'getauxblock.py',

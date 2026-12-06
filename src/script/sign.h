@@ -28,6 +28,11 @@ public:
 
     /** Create a singular (non-script) signature. */
     virtual bool CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const =0;
+
+    /** Project Clover: build the two-item witness (signature || sighash byte, key type || public key) for a native Clover output. */
+    virtual bool CreateCloverSig(std::vector<std::vector<unsigned char> >& witness, const std::vector<unsigned char>& program) const { return false; }
+    /** True if the signatures are placeholders, so the finished script must not be verified. */
+    virtual bool IsDummy() const { return false; }
 };
 
 /** A signature creator for transactions. */
@@ -43,6 +48,7 @@ public:
     TransactionSignatureCreator(const CKeyStore* keystoreIn, const CTransaction* txToIn, unsigned int nInIn, const CAmount& amountIn, int nHashTypeIn, ChainSigVersion chainSigVersion = CHAINSIG_VERSION_LATEST);
     const BaseSignatureChecker& Checker() const { return checker; }
     bool CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const;
+    bool CreateCloverSig(std::vector<std::vector<unsigned char> >& witness, const std::vector<unsigned char>& program) const;
 };
 
 class MutableTransactionSignatureCreator : public TransactionSignatureCreator {
@@ -58,6 +64,8 @@ public:
     DummySignatureCreator(const CKeyStore* keystoreIn) : BaseSignatureCreator(keystoreIn) {}
     const BaseSignatureChecker& Checker() const;
     bool CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const;
+    bool CreateCloverSig(std::vector<std::vector<unsigned char> >& witness, const std::vector<unsigned char>& program) const;
+    bool IsDummy() const { return true; }
 };
 
 struct SignatureData {

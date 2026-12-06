@@ -61,8 +61,11 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
     switch (whichType)
     {
     case TX_NONSTANDARD:
-    case TX_CLOVER: // Clover keys are not held by this wallet
     case TX_NULL_DATA:
+        break;
+    case TX_CLOVER: // Project Clover: ours if the wallet derived this ML-DSA-44 key
+        if (keystore.HaveCloverProgram(vSolutions[0]))
+            return ISMINE_SPENDABLE;
         break;
     case TX_PUBKEY:
         keyID = CPubKey(vSolutions[0]).GetID();

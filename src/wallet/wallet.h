@@ -582,6 +582,13 @@ private:
     /* the HD chain data model (external chain counters) */
     CHDChain hdChain;
 
+    /* Project Clover: ML-DSA-44 programs this wallet derived, mapped to their derivation index. The keys
+     * themselves are never stored: they are re-derived from the HD seed (so a wallet backup covers them,
+     * and an encrypted wallet protects them) whenever a spend is signed. */
+    mutable CCriticalSection cs_clover;
+    std::map<std::vector<unsigned char>, uint32_t> mapCloverPrograms;
+    uint32_t nCloverNext;
+
     bool fFileBacked;
 
     std::set<int64_t> setKeyPool;
@@ -654,6 +661,7 @@ public:
         nWalletMaxVersion = FEATURE_BASE;
         fFileBacked = false;
         nMasterKeyMaxID = 0;
+        nCloverNext = 0;
         pwalletdbEncryption = NULL;
         nOrderPosNext = 0;
         nNextResend = 0;
@@ -971,6 +979,19 @@ public:
     
     /* Set the current HD master key (will reset the chain child index counters) */
     bool SetHDMasterKey(const CPubKey& key);
+
+    /* Project Clover. Needs an HD wallet, and to be unlocked when it is encrypted. */
+    bool HaveCloverProgram(const std::vector<unsigned char>& program) const;
+    bool CloverSign(const std::vector<unsigned char>& program, const uint256& sighash, std::vector<unsigned char>& sigOut, std::vector<unsigned char>& pubkeyOut) const;
+    /* Derives the key at an index: the seed is HMAC-SHA512("Project Clover ML-DSA-44 v1", hdseed || index). */
+    bool DeriveCloverKey(uint32_t index, std::vector<unsigned char>& pubkeyOut, std::vector<unsigned char>& secretOut) const;
+    /* Registers and returns the next unused Clover address. */
+    bool GetNewCloverAddress(std::string& addressOut, std::string& errorOut);
+    /* Registers the first n indices (for restoring from a seed); returns how many were new. */
+    bool RestoreCloverAddresses(uint32_t n, uint32_t& addedOut, std::string& errorOut);
+    /* Loading from the wallet database. */
+    bool LoadCloverProgram(const std::vector<unsigned char>& program, uint32_t index);
+    std::vector<std::pair<uint32_t, std::vector<unsigned char> > > GetCloverPrograms() const;
 };
 
 /** A key allocated from the key pool. */

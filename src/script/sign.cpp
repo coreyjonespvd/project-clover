@@ -9,6 +9,8 @@
 #include "keystore.h"
 #include "policy/policy.h"
 #include "primitives/transaction.h"
+#include "clover.h"
+#include "script/interpreter.h"
 #include "script/standard.h"
 #include "uint256.h"
 
@@ -34,6 +36,23 @@ bool TransactionSignatureCreator::CreateSig(std::vector<unsigned char>& vchSig, 
     if (!key.Sign(hash, vchSig))
         return false;
     vchSig.push_back((unsigned char)nHashType);
+    return true;
+}
+
+bool TransactionSignatureCreator::CreateCloverSig(std::vector<std::vector<unsigned char> >& witness, const std::vector<unsigned char>& program) const
+{
+    uint256 sighash = CloverSignatureHash(program, *txTo, nIn, amount);
+    std::vector<unsigned char> sig, pubkey;
+    if (!keystore->CloverSign(program, sighash, sig, pubkey))
+        return false;
+    if (sig.size() != CLOVER_SIG_SIZE || pubkey.size() != CLOVER_PUBKEY_SIZE)
+        return false;
+    sig.push_back((unsigned char)SIGHASH_ALL);
+    std::vector<unsigned char> keyItem(1, CLOVER_KEY_TYPE_MLDSA44);
+    keyItem.insert(keyItem.end(), pubkey.begin(), pubkey.end());
+    witness.clear();
+    witness.push_back(sig);
+    witness.push_back(keyItem);
     return true;
 }
 
@@ -143,6 +162,21 @@ static CScript PushAll(const vector<valtype>& values)
 
 bool ProduceSignature(const BaseSignatureCreator& creator, const CScript& fromPubKey, SignatureData& sigdata)
 {
+    {
+        // Project Clover: a native OP_2 <32 bytes> output is spent by a witness alone, with an empty scriptSig.
+        std::vector<unsigned char> cloverProgram;
+        if (IsCloverScript(fromPubKey, cloverProgram)) {
+            sigdata.scriptSig = CScript();
+            sigdata.scriptWitness.stack.clear();
+            std::vector<valtype> witness;
+            if (!creator.CreateCloverSig(witness, cloverProgram))
+                return false;
+            sigdata.scriptWitness.stack = witness;
+            if (creator.IsDummy())
+                return true;
+            return VerifyScript(sigdata.scriptSig, fromPubKey, &sigdata.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_CLOVER, creator.Checker());
+        }
+    }
     CScript script = fromPubKey;
     bool solved = true;
     std::vector<valtype> result;
@@ -409,6 +443,15 @@ const DummySignatureChecker dummyChecker;
 const BaseSignatureChecker& DummySignatureCreator::Checker() const
 {
     return dummyChecker;
+}
+
+bool DummySignatureCreator::CreateCloverSig(std::vector<std::vector<unsigned char> >& witness, const std::vector<unsigned char>& program) const
+{
+    // Same sizes as a real spend, so fee estimates are right.
+    witness.clear();
+    witness.push_back(std::vector<unsigned char>(CLOVER_SIG_SIZE + 1, 0));
+    witness.push_back(std::vector<unsigned char>(1 + CLOVER_PUBKEY_SIZE, 0));
+    return true;
 }
 
 bool DummySignatureCreator::CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const

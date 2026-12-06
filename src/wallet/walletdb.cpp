@@ -529,6 +529,18 @@ ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 return false;
             }
         }
+        else if (strType == "cloverprog")
+        {
+            std::vector<unsigned char> program;
+            uint32_t index;
+            ssKey >> program;
+            ssValue >> index;
+            if (!pwallet->LoadCloverProgram(program, index))
+            {
+                strErr = "Error reading wallet database: LoadCloverProgram failed";
+                return false;
+            }
+        }
         else if (strType == "hdchain")
         {
             CHDChain chain;
@@ -950,6 +962,12 @@ bool CWalletDB::WriteHDChain(const CHDChain& chain)
 {
     nWalletDBUpdateCounter++;
     return Write(std::string("hdchain"), chain);
+}
+
+bool CWalletDB::WriteCloverProgram(const std::vector<unsigned char>& program, uint32_t index)
+{
+    nWalletDBUpdateCounter++;
+    return Write(std::make_pair(std::string("cloverprog"), program), index);
 }
 
 void CWalletDB::IncrementUpdateCounter()

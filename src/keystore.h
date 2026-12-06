@@ -44,6 +44,12 @@ public:
     virtual bool RemoveWatchOnly(const CScript &dest) =0;
     virtual bool HaveWatchOnly(const CScript &dest) const =0;
     virtual bool HaveWatchOnly() const =0;
+
+    //! Project Clover: ML-DSA-44 outputs. A plain key store holds no Clover keys; the wallet overrides these.
+    //! The program is SHA-256 of the ML-DSA-44 public key.
+    virtual bool HaveCloverProgram(const std::vector<unsigned char>& program) const { return false; }
+    //! Signs the 32-byte Clover sighash. Returns the signature and the public key (1,312 bytes).
+    virtual bool CloverSign(const std::vector<unsigned char>& program, const uint256& sighash, std::vector<unsigned char>& sigOut, std::vector<unsigned char>& pubkeyOut) const { return false; }
 };
 
 typedef std::map<CKeyID, CKey> KeyMap;
