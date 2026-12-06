@@ -146,7 +146,7 @@ These are needed for testing and do not touch mainnet or testnet:
 - `src/rpc/clover.cpp`: `getcloverinfo`, `decodecloveraddress`, `clovergetnewkey` and
   `cloversignrawtransaction`.
 - `src/wallet/wallet.cpp` (end of file) and `src/wallet/rpcwallet.cpp`: key derivation, signing and the wallet RPCs above.
-- `src/crypto/slhdsa/`, `src/crypto/slhdsa.*`: SLH-DSA-SHA2-128s. The code is PQClean's `sphincs-sha2-128s-simple` (SPHINCS+ round 3.1, public domain/CC0, see `LICENSE-PQClean`); the wrapper adds the FIPS 205 message prefix. It has **not** yet been checked against NIST's published SLH-DSA test vectors or a second implementation.
+- `src/crypto/slhdsa/`, `src/crypto/slhdsa.*`: SLH-DSA-SHA2-128s. **Placeholder, not FIPS 205 compliant.** The code is PQClean's `sphincs-sha2-128s-simple` (SPHINCS+ round 3.1, public domain/CC0, see `LICENSE-PQClean`) behind a wrapper that adds the FIPS 205 message prefix. Run against NIST's official FIPS 205 SLH-DSA-SHA2-128s verification vectors (ACVP-Server, sigVer), it rejected all 4 valid signatures while rejecting all 24 invalid ones, so the final standard differs from round 3.1 in more than the message prefix. The wallet and consensus plumbing and `clover_slh.py` are independent of the code behind the wrapper; replace it with an implementation that passes NIST's vectors before anyone relies on this key type.
 - `src/crypto/dilithium/`: ML-DSA-44 reference implementation (pq-crystals, CC0-1.0 or
   Apache-2.0), as vendored by Soqucoin (<https://github.com/soqucoin/soqucoin>, MIT). See
   `src/crypto/dilithium/LICENSE`.
