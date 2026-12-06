@@ -45,15 +45,10 @@ bool TransactionSignatureCreator::CreateCloverSig(std::vector<std::vector<unsign
     std::vector<unsigned char> sig, pubkey;
     if (!keystore->CloverSign(program, sighash, sig, pubkey))
         return false;
-    unsigned char keyType;
-    if (sig.size() == CLOVER_SIG_SIZE && pubkey.size() == CLOVER_PUBKEY_SIZE)
-        keyType = CLOVER_KEY_TYPE_MLDSA44;
-    else if (sig.size() == CLOVER_SLH_SIG_SIZE && pubkey.size() == CLOVER_SLH_PUBKEY_SIZE)
-        keyType = CLOVER_KEY_TYPE_SLHDSA128S;
-    else
+    if (sig.size() != CLOVER_SIG_SIZE || pubkey.size() != CLOVER_PUBKEY_SIZE)
         return false;
     sig.push_back((unsigned char)SIGHASH_ALL);
-    std::vector<unsigned char> keyItem(1, keyType);
+    std::vector<unsigned char> keyItem(1, CLOVER_KEY_TYPE_MLDSA44);
     keyItem.insert(keyItem.end(), pubkey.begin(), pubkey.end());
     witness.clear();
     witness.push_back(sig);
@@ -454,9 +449,8 @@ bool DummySignatureCreator::CreateCloverSig(std::vector<std::vector<unsigned cha
 {
     // Same sizes as a real spend, so fee estimates are right.
     witness.clear();
-    bool fSlh = keystore && keystore->CloverKeyType(program) == CLOVER_KEY_TYPE_SLHDSA128S;
-    witness.push_back(std::vector<unsigned char>((fSlh ? CLOVER_SLH_SIG_SIZE : CLOVER_SIG_SIZE) + 1, 0));
-    witness.push_back(std::vector<unsigned char>(1 + (fSlh ? CLOVER_SLH_PUBKEY_SIZE : CLOVER_PUBKEY_SIZE), 0));
+    witness.push_back(std::vector<unsigned char>(CLOVER_SIG_SIZE + 1, 0));
+    witness.push_back(std::vector<unsigned char>(1 + CLOVER_PUBKEY_SIZE, 0));
     return true;
 }
 

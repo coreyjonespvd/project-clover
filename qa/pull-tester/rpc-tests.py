@@ -110,7 +110,6 @@ testScripts = [
     # 'segwit.py',
     'clover.py',
     'clover_wallet.py',
-    'clover_slh.py',
     # vv Tests less than 2m vv
     'auxpow.py',
     'getauxblock.py',

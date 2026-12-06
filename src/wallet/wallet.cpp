@@ -9,7 +9,6 @@
 #include "base58.h"
 #include "checkpoints.h"
 #include "clover.h"
-#include "crypto/slhdsa.h"
 #include "crypto/hmac_sha512.h"
 #include "support/cleanse.h"
 #include "chain.h"
@@ -4076,15 +4075,13 @@ CWalletKey::CWalletKey(int64_t nExpires)
 // ---------------------------------------------------------------------------------------------
 
 static const char CLOVER_KDF_TAG[] = "Project Clover ML-DSA-44 v1";
-static const char CLOVER_KDF_TAG_SLH[] = "Project Clover SLH-DSA-SHA2-128s v1";
 
-bool CWallet::LoadCloverProgram(const std::vector<unsigned char>& program, uint32_t index, unsigned char keyType)
+bool CWallet::LoadCloverProgram(const std::vector<unsigned char>& program, uint32_t index)
 {
-    if (program.size() != 32 || keyType > CLOVER_KEY_TYPE_SLHDSA128S)
+    if (program.size() != 32)
         return false;
     LOCK(cs_clover);
     mapCloverPrograms[program] = index;
-    mapCloverTypes[program] = keyType;
     if (index + 1 > nCloverNext)
         nCloverNext = index + 1;
     return true;
@@ -4094,13 +4091,6 @@ bool CWallet::HaveCloverProgram(const std::vector<unsigned char>& program) const
 {
     LOCK(cs_clover);
     return mapCloverPrograms.count(program) > 0;
-}
-
-unsigned char CWallet::CloverKeyType(const std::vector<unsigned char>& program) const
-{
-    LOCK(cs_clover);
-    std::map<std::vector<unsigned char>, unsigned char>::const_iterator it = mapCloverTypes.find(program);
-    return it == mapCloverTypes.end() ? CLOVER_KEY_TYPE_MLDSA44 : it->second;
 }
 
 std::vector<std::pair<uint32_t, std::vector<unsigned char> > > CWallet::GetCloverPrograms() const
@@ -4113,7 +4103,7 @@ std::vector<std::pair<uint32_t, std::vector<unsigned char> > > CWallet::GetClove
     return ret;
 }
 
-bool CWallet::DeriveCloverKey(uint32_t index, std::vector<unsigned char>& pubkeyOut, std::vector<unsigned char>& secretOut, unsigned char keyType) const
+bool CWallet::DeriveCloverKey(uint32_t index, std::vector<unsigned char>& pubkeyOut, std::vector<unsigned char>& secretOut) const
 {
     if (hdChain.masterKeyID.IsNull())
         return false;
@@ -4124,48 +4114,30 @@ bool CWallet::DeriveCloverKey(uint32_t index, std::vector<unsigned char>& pubkey
     memcpy(msg, seedKey.begin(), 32);
     msg[32] = (index >> 24) & 0xff; msg[33] = (index >> 16) & 0xff; msg[34] = (index >> 8) & 0xff; msg[35] = index & 0xff;
     unsigned char out[64];
-    bool ok;
-    if (keyType == CLOVER_KEY_TYPE_SLHDSA128S) {
-        CHMAC_SHA512((const unsigned char*)CLOVER_KDF_TAG_SLH, sizeof(CLOVER_KDF_TAG_SLH) - 1).Write(msg, sizeof(msg)).Finalize(out);
-        // SLH-DSA-SHA2-128s takes a 48-byte seed (SK.seed || SK.prf || PK.seed).
-        ok = CloverSlhKeyFromSeed(std::vector<unsigned char>(out, out + SLHDSA_128S_SEED_SIZE), pubkeyOut, secretOut);
-    } else {
-        CHMAC_SHA512((const unsigned char*)CLOVER_KDF_TAG, sizeof(CLOVER_KDF_TAG) - 1).Write(msg, sizeof(msg)).Finalize(out);
-        pubkeyOut.assign(pqcrystals_dilithium2_ref_PUBLICKEYBYTES, 0);
-        secretOut.assign(pqcrystals_dilithium2_ref_SECRETKEYBYTES, 0);
-        ok = pqcrystals_dilithium2_ref_seed_keypair(pubkeyOut.data(), secretOut.data(), out) == 0; // uses the first 32 bytes
-    }
+    CHMAC_SHA512((const unsigned char*)CLOVER_KDF_TAG, sizeof(CLOVER_KDF_TAG) - 1).Write(msg, sizeof(msg)).Finalize(out);
+    pubkeyOut.assign(pqcrystals_dilithium2_ref_PUBLICKEYBYTES, 0);
+    secretOut.assign(pqcrystals_dilithium2_ref_SECRETKEYBYTES, 0);
+    int rc = pqcrystals_dilithium2_ref_seed_keypair(pubkeyOut.data(), secretOut.data(), out); // uses the first 32 bytes
     memory_cleanse(out, sizeof(out));
     memory_cleanse(msg, sizeof(msg));
-    return ok;
+    return rc == 0;
 }
 
 bool CWallet::CloverSign(const std::vector<unsigned char>& program, const uint256& sighash, std::vector<unsigned char>& sigOut, std::vector<unsigned char>& pubkeyOut) const
 {
     uint32_t index;
-    unsigned char keyType;
     {
         LOCK(cs_clover);
         std::map<std::vector<unsigned char>, uint32_t>::const_iterator it = mapCloverPrograms.find(program);
         if (it == mapCloverPrograms.end())
             return false;
         index = it->second;
-        std::map<std::vector<unsigned char>, unsigned char>::const_iterator tt = mapCloverTypes.find(program);
-        keyType = tt == mapCloverTypes.end() ? CLOVER_KEY_TYPE_MLDSA44 : tt->second;
     }
     std::vector<unsigned char> pk, sk;
-    if (!DeriveCloverKey(index, pk, sk, keyType))
+    if (!DeriveCloverKey(index, pk, sk))
         return false;
     bool ok = CloverProgramFromPubKey(pk) == program;
-    if (ok && keyType == CLOVER_KEY_TYPE_SLHDSA128S) {
-        // FIPS 205 pure mode, empty context string: the same message the consensus rule verifies.
-        ok = CloverSlhSign(sk, sighash, sigOut);
-        if (ok) {
-            pubkeyOut = pk;
-        } else {
-            sigOut.clear();
-        }
-    } else if (ok) {
+    if (ok) {
         sigOut.assign(pqcrystals_dilithium2_ref_BYTES, 0);
         size_t siglen = 0;
         // FIPS 204 pure mode, empty context string: the same call the consensus rule verifies.
@@ -4180,7 +4152,7 @@ bool CWallet::CloverSign(const std::vector<unsigned char>& program, const uint25
     return ok;
 }
 
-bool CWallet::GetNewCloverAddress(std::string& addressOut, std::string& errorOut, unsigned char keyType)
+bool CWallet::GetNewCloverAddress(std::string& addressOut, std::string& errorOut)
 {
     if (!IsHDEnabled()) {
         errorOut = "Clover addresses need an HD wallet (this wallet was created without -usehd)";
@@ -4192,22 +4164,22 @@ bool CWallet::GetNewCloverAddress(std::string& addressOut, std::string& errorOut
         index = nCloverNext;
     }
     std::vector<unsigned char> pk, sk;
-    if (!DeriveCloverKey(index, pk, sk, keyType)) {
+    if (!DeriveCloverKey(index, pk, sk)) {
         errorOut = "Could not derive the key: unlock the wallet first (walletpassphrase)";
         return false;
     }
     memory_cleanse(sk.data(), sk.size());
     std::vector<unsigned char> program = CloverProgramFromPubKey(pk);
-    if (!CWalletDB(strWalletFile).WriteCloverProgram(program, index, keyType)) {
+    if (!CWalletDB(strWalletFile).WriteCloverProgram(program, index)) {
         errorOut = "Writing the wallet database failed";
         return false;
     }
-    LoadCloverProgram(program, index, keyType);
+    LoadCloverProgram(program, index);
     addressOut = EncodeCloverAddress(program);
     return true;
 }
 
-bool CWallet::RestoreCloverAddresses(uint32_t n, uint32_t& addedOut, std::string& errorOut, int keyType)
+bool CWallet::RestoreCloverAddresses(uint32_t n, uint32_t& addedOut, std::string& errorOut)
 {
     addedOut = 0;
     if (!IsHDEnabled()) {
@@ -4215,25 +4187,21 @@ bool CWallet::RestoreCloverAddresses(uint32_t n, uint32_t& addedOut, std::string
         return false;
     }
     for (uint32_t index = 0; index < n; ++index) {
-        for (unsigned char type = CLOVER_KEY_TYPE_MLDSA44; type <= CLOVER_KEY_TYPE_SLHDSA128S; ++type) {
-            if (keyType >= 0 && type != keyType)
-                continue;
-            std::vector<unsigned char> pk, sk;
-            if (!DeriveCloverKey(index, pk, sk, type)) {
-                errorOut = "Could not derive the key: unlock the wallet first (walletpassphrase)";
-                return false;
-            }
-            memory_cleanse(sk.data(), sk.size());
-            std::vector<unsigned char> program = CloverProgramFromPubKey(pk);
-            if (HaveCloverProgram(program))
-                continue;
-            if (!CWalletDB(strWalletFile).WriteCloverProgram(program, index, type)) {
-                errorOut = "Writing the wallet database failed";
-                return false;
-            }
-            LoadCloverProgram(program, index, type);
-            ++addedOut;
+        std::vector<unsigned char> pk, sk;
+        if (!DeriveCloverKey(index, pk, sk)) {
+            errorOut = "Could not derive the key: unlock the wallet first (walletpassphrase)";
+            return false;
         }
+        memory_cleanse(sk.data(), sk.size());
+        std::vector<unsigned char> program = CloverProgramFromPubKey(pk);
+        if (HaveCloverProgram(program))
+            continue;
+        if (!CWalletDB(strWalletFile).WriteCloverProgram(program, index)) {
+            errorOut = "Writing the wallet database failed";
+            return false;
+        }
+        LoadCloverProgram(program, index);
+        ++addedOut;
     }
     return true;
 }

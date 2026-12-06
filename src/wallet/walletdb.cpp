@@ -529,13 +529,13 @@ ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 return false;
             }
         }
-        else if (strType == "cloverprog" || strType == "cloverslh")
+        else if (strType == "cloverprog")
         {
             std::vector<unsigned char> program;
             uint32_t index;
             ssKey >> program;
             ssValue >> index;
-            if (!pwallet->LoadCloverProgram(program, index, strType == "cloverslh" ? 1 : 0))
+            if (!pwallet->LoadCloverProgram(program, index))
             {
                 strErr = "Error reading wallet database: LoadCloverProgram failed";
                 return false;
@@ -964,11 +964,10 @@ bool CWalletDB::WriteHDChain(const CHDChain& chain)
     return Write(std::string("hdchain"), chain);
 }
 
-bool CWalletDB::WriteCloverProgram(const std::vector<unsigned char>& program, uint32_t index, unsigned char keyType)
+bool CWalletDB::WriteCloverProgram(const std::vector<unsigned char>& program, uint32_t index)
 {
     nWalletDBUpdateCounter++;
-    // ML-DSA-44 keeps the original record; other key types get their own so older code never misreads them.
-    return Write(std::make_pair(std::string(keyType == 0 ? "cloverprog" : "cloverslh"), program), index);
+    return Write(std::make_pair(std::string("cloverprog"), program), index);
 }
 
 void CWalletDB::IncrementUpdateCounter()

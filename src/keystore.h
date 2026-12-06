@@ -48,9 +48,7 @@ public:
     //! Project Clover: ML-DSA-44 outputs. A plain key store holds no Clover keys; the wallet overrides these.
     //! The program is SHA-256 of the ML-DSA-44 public key.
     virtual bool HaveCloverProgram(const std::vector<unsigned char>& program) const { return false; }
-    //! The key type byte of a Clover program the store holds (0x00 ML-DSA-44, 0x01 SLH-DSA-SHA2-128s); 0x00 if unknown.
-    virtual unsigned char CloverKeyType(const std::vector<unsigned char>& program) const { return 0; }
-    //! Signs the 32-byte Clover sighash. Returns the signature and the public key (1,312 bytes for ML-DSA-44, 32 for SLH-DSA).
+    //! Signs the 32-byte Clover sighash. Returns the signature and the public key (1,312 bytes).
     virtual bool CloverSign(const std::vector<unsigned char>& program, const uint256& sighash, std::vector<unsigned char>& sigOut, std::vector<unsigned char>& pubkeyOut) const { return false; }
 };
 

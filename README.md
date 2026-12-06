@@ -1,6 +1,6 @@
 > ## Project Clover (research branch `clover-regtest`)
 >
-> **Project Clover** adds an opt-in quantum-safe address type to Luckycoin Core 5.0.1. Coins sent to a Clover address (`lky1z...`) can only be spent with a post-quantum signature: ML-DSA-44 (NIST FIPS 204) or SLH-DSA-SHA2-128s (NIST FIPS 205). Existing addresses and wallets keep working.
+> **Project Clover** adds an opt-in quantum-safe address type to Luckycoin Core 5.0.1. Coins sent to a Clover address (`lky1z...`) can only be spent with an ML-DSA-44 signature (NIST FIPS 204). Existing addresses and wallets keep working.
 >
 > It adapts the design [Soqucoin](https://github.com/soqucoin/soqucoin) already runs on mainnet and activates in two phases by block height (segwit and CSV, then Clover outputs), as a soft fork.
 >

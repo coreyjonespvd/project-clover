@@ -587,7 +587,6 @@ private:
      * and an encrypted wallet protects them) whenever a spend is signed. */
     mutable CCriticalSection cs_clover;
     std::map<std::vector<unsigned char>, uint32_t> mapCloverPrograms;
-    std::map<std::vector<unsigned char>, unsigned char> mapCloverTypes; // key type per program (absent = ML-DSA-44)
     uint32_t nCloverNext;
 
     bool fFileBacked;
@@ -983,16 +982,15 @@ public:
 
     /* Project Clover. Needs an HD wallet, and to be unlocked when it is encrypted. */
     bool HaveCloverProgram(const std::vector<unsigned char>& program) const;
-    unsigned char CloverKeyType(const std::vector<unsigned char>& program) const;
     bool CloverSign(const std::vector<unsigned char>& program, const uint256& sighash, std::vector<unsigned char>& sigOut, std::vector<unsigned char>& pubkeyOut) const;
     /* Derives the key at an index: the seed is HMAC-SHA512("Project Clover ML-DSA-44 v1", hdseed || index). */
-    bool DeriveCloverKey(uint32_t index, std::vector<unsigned char>& pubkeyOut, std::vector<unsigned char>& secretOut, unsigned char keyType = 0) const;
+    bool DeriveCloverKey(uint32_t index, std::vector<unsigned char>& pubkeyOut, std::vector<unsigned char>& secretOut) const;
     /* Registers and returns the next unused Clover address. */
-    bool GetNewCloverAddress(std::string& addressOut, std::string& errorOut, unsigned char keyType = 0);
+    bool GetNewCloverAddress(std::string& addressOut, std::string& errorOut);
     /* Registers the first n indices (for restoring from a seed); returns how many were new. */
-    bool RestoreCloverAddresses(uint32_t n, uint32_t& addedOut, std::string& errorOut, int keyType = 0); // keyType -1 = every type
+    bool RestoreCloverAddresses(uint32_t n, uint32_t& addedOut, std::string& errorOut);
     /* Loading from the wallet database. */
-    bool LoadCloverProgram(const std::vector<unsigned char>& program, uint32_t index, unsigned char keyType = 0);
+    bool LoadCloverProgram(const std::vector<unsigned char>& program, uint32_t index);
     std::vector<std::pair<uint32_t, std::vector<unsigned char> > > GetCloverPrograms() const;
 };
 
