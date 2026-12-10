@@ -12,3 +12,37 @@ Mirrors the "Other ways we considered" table on https://scryptwallet.io/clover/.
 | **Cross-scheme C implementations** | Reference only | [PQClean/PQClean](https://github.com/PQClean/PQClean) | Archived and read-only since Aug 2026. |
 | **Hard fork with a new transaction format** | Rejected | none | Every node must upgrade at once or the chain splits. |
 | **Wait** | Rejected | none | The rollout takes years, and holders need time to move coins. |
+
+## Public examples of the other signature schemes
+
+Clover uses **ML-DSA-44**. These are listed so readers can compare the alternatives against real code. They were found by web search and listed from each repo's own description; **we have not built, run or audited them**, and none should be treated as production-ready. Several say so themselves.
+
+### SLH-DSA (FIPS 205)
+
+| Language | Repository | What its page says |
+|---|---|---|
+| C | [pq-code-package/slhdsa-c](https://github.com/pq-code-package/slhdsa-c) | Portable C90, all 12 parameter sets; work in progress |
+| C | [mkannwischer/slhdsa-c](https://github.com/mkannwischer/slhdsa-c) | Portable C, no external dependencies (an author's working copy of the above) |
+| C | [jedisct1/slh-dsa.h](https://github.com/jedisct1/slh-dsa.h) | Single-file header, SLH-DSA-SHA2-128s only |
+| Go | [KarpelesLab/slhdsa](https://github.com/KarpelesLab/slhdsa) | Dependency-free; says it is validated against NIST ACVP vectors |
+| Go | [trailofbits/go-slh-dsa](https://github.com/trailofbits/go-slh-dsa) | FIPS 205 with fuzzing and mutation testing |
+| Python | [colinxu2020/slhdsa](https://github.com/colinxu2020/slhdsa) | Pure Python |
+| Python | [gmh5225/slh-dsa-py](https://github.com/gmh5225/slh-dsa-py/) | Follows the 2023 draft of FIPS 205, so check against the final standard |
+| Rust (verify only) | [availproject/slh-dsa.zk](https://github.com/availproject/slh-dsa.zk) | Verification library for zkVMs, SHAKE-128s |
+| Zig | [nandanito/slh-dsa-zig](https://github.com/nandanito/slh-dsa-zig) | Experimental |
+
+**Our own attempt (removed).** Clover briefly carried the PQClean SPHINCS+ round-3.1 code (`sphincs-sha2-128s-simple`) with a FIPS 205 message prefix. It rejected all valid NIST ACVP sigVer vectors, because FIPS 205 differs from round 3.1 beyond that prefix. We removed it (commit `d05ea12`). Any SLH-DSA code must pass the ACVP vectors before it returns.
+
+### SHRINCS (hash-based, stateful with a stateless fallback)
+
+| Language | Repository | What its page says |
+|---|---|---|
+| Spec + Python | [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip) | Draft BIP and reference code for test vectors; demonstration only |
+| C++ | [BlockstreamResearch/shrincs-cpp](https://github.com/BlockstreamResearch/shrincs-cpp) | Not production-ready; no formal audit |
+| Rust | [AppliedPQC/shrincs-rs](https://github.com/AppliedPQC/shrincs-rs) | Rust reference implementation of the draft BIP; not for production, unaudited |
+| Rust | [XuJiandong/shrincs-rs](https://github.com/XuJiandong/shrincs-rs) | A port of the C++ implementation |
+| C (hardware wallet) | [DmitriiKJ/ledger_shrincs](https://github.com/DmitriiKJ/ledger_shrincs) | Research prototype; C code for WOTS+C, XMSS, uXMSS, PORS |
+| C (Ledger app) | [shrincsnet/app-bitcoin-dev, `p2mr-prototype`](https://github.com/shrincsnet/app-bitcoin-dev/tree/p2mr-prototype) | Testnet-only signer; stateless path only, 5,777-byte signatures |
+| Formal verification | [remix7531/libshrincs](https://github.com/remix7531/libshrincs) | Implementation with proofs written in Rocq |
+| Bitcoin script | [bitcoin-gsr/shrincs-gsr](https://github.com/bitcoin-gsr/shrincs-gsr) | Verifiers in GSR Script (tapleaf 0xc2) with cost measurements |
+| Simplicity | [BlockstreamResearch/shrincs-simplicity-verifier](https://github.com/BlockstreamResearch/shrincs-simplicity-verifier) | Verifier written in Simplicity |
